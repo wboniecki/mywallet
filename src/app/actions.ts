@@ -303,12 +303,16 @@ export async function previewXtb(_: ImportPreview, fd: FormData): Promise<Import
 
 export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
   const account = str(fd, "account");
+  const raw = str(fd, "payload");
   let items: ImportItem[];
   try {
-    items = JSON.parse(str(fd, "payload"));
-  } catch {
-    return { error: "Brak danych do importu. Wczytaj plik ponownie." };
+    items = JSON.parse(raw);
+    if (!Array.isArray(items)) throw new Error("payload nie jest listą");
+  } catch (e) {
+    console.error(`[import] niepoprawne dane importu (${raw.length} znaków):`, e);
+    return { error: `Nie udało się odczytać danych podglądu (${raw.length} znaków). Pokaż podgląd jeszcze raz i spróbuj ponownie.` };
   }
+  if (!account) return { error: "Podaj konto w aplikacji." };
   const db = getDb();
   const accountId = ensureAccount(account);
   let imported = 0;

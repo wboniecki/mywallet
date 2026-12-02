@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { commitXtb, previewXtb, type ImportPreview } from "@/app/actions";
 
 const TX: Record<string, string> = { BUY: "Kupno", SELL: "Sprzedaż", DIVIDEND: "Dywidenda" };
@@ -11,6 +11,18 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
   const [preview, previewAction, loading] = useActionState<ImportPreview, FormData>(previewXtb, {});
   const [result, commitAction, saving] = useActionState<ImportPreview, FormData>(commitXtb, {});
   const fresh = preview.items?.filter((i) => !i.duplicate) ?? [];
+  // wynik importu dotyczy konkretnego podglądu; nowy podgląd chowa stary komunikat
+  const [resultFor, setResultFor] = useState<ImportPreview | null>(null);
+  const shown = resultFor === preview ? result : {};
+
+  const commit = () => {
+    // dane do zapisu budujemy ze stanu podglądu, a nie z ukrytego pola formularza
+    const fd = new FormData();
+    fd.set("account", preview.account ?? "");
+    fd.set("payload", JSON.stringify(fresh));
+    setResultFor(preview);
+    startTransition(() => commitAction(fd));
+  };
 
   return (
     <>
@@ -53,10 +65,10 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
         </div>
       </form>
 
-      {result.ok && <div className="note ok">{result.ok}</div>}
-      {result.error && <div className="note err">{result.error}</div>}
+      {shown.ok && <div className="note ok">{shown.ok}</div>}
+      {shown.error && <div className="note err">{shown.error}</div>}
 
-      {preview.files && !result.ok && (
+      {preview.files && !shown.ok && (
         <section className="panel">
           <h2>Pliki i zgodność z XTB</h2>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
@@ -86,20 +98,16 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
         </section>
       )}
 
-      {preview.items && !result.ok && (
+      {preview.items && !shown.ok && (
         <section className="panel scroll">
           <div className="head">
             <h2 style={{ margin: 0 }}>
               Podgląd: {fresh.length} nowych transakcji
               {preview.items.length - fresh.length > 0 && <span className="muted"> ({preview.items.length - fresh.length} już w bazie)</span>}
             </h2>
-            <form action={commitAction}>
-              <input type="hidden" name="account" value={preview.account} />
-              <input type="hidden" name="payload" value={JSON.stringify(fresh)} />
-              <button className="primary" disabled={saving || fresh.length === 0}>
-                {saving ? "Importuję…" : `Importuj ${fresh.length}`}
-              </button>
-            </form>
+            <button type="button" className="primary" onClick={commit} disabled={saving || fresh.length === 0}>
+              {saving ? "Importuję…" : `Importuj ${fresh.length}`}
+            </button>
           </div>
           <table style={{ marginTop: 10 }}>
             <thead>
