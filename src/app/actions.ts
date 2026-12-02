@@ -10,7 +10,7 @@ import { getDb } from "@/lib/db";
 import { CURRENCIES, parseNumber } from "@/lib/format";
 import { refreshMarketData } from "@/lib/jobs";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
-import { toYahooSymbol } from "@/lib/quotes";
+import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { today } from "@/lib/repo";
 import { ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
@@ -88,7 +88,7 @@ function upsertInstrument(fd: FormData, symbol: string): number | string {
   const currency = kind === "BOND" ? "PLN" : str(fd, "inst_currency") || "PLN";
   if (!CURRENCIES.includes(currency)) return "Nieobsługiwana waluta.";
   const bondType = kind === "BOND" ? detectBondType(symbol) : null;
-  const quote = kind === "BOND" ? null : toYahooSymbol(str(fd, "inst_quote") || symbol);
+  const quote = kind === "BOND" ? null : str(fd, "inst_quote") ? normalizeQuoteSymbol(str(fd, "inst_quote")) : toYahooSymbol(symbol);
   const nominal = kind === "BOND" ? parseNumber(fd.get("inst_nominal")) ?? 100 : null;
   const name = str(fd, "inst_name") || (bondType ? `Obligacje ${BOND_TYPES[bondType].label}` : null);
   return Number(
@@ -112,7 +112,7 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
   try {
     db.prepare(
       "UPDATE instruments SET symbol = ?, name = ?, kind = ?, currency = ?, quote_symbol = ?, bond_type = ?, nominal = ? WHERE id = ?",
-    ).run(symbol, str(fd, "name") || null, kind, kind === "BOND" ? "PLN" : currency, str(fd, "quote_symbol") ? toYahooSymbol(str(fd, "quote_symbol")) : null, bondType, nominal, id);
+    ).run(symbol, str(fd, "name") || null, kind, kind === "BOND" ? "PLN" : currency, str(fd, "quote_symbol") ? normalizeQuoteSymbol(str(fd, "quote_symbol")) : null, bondType, nominal, id);
   } catch {
     return { error: "Instrument o tym symbolu już istnieje." };
   }

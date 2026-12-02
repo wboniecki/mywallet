@@ -87,6 +87,17 @@ const MIGRATIONS: Migration[] = [
     const upd = db.prepare("UPDATE instruments SET quote_symbol = ? WHERE id = ?");
     for (const r of rows) upd.run(toYahooSymbol(r.quote_symbol), r.id);
   },
+  // 3: naprawa symboli spółek zagranicznych, którym błędnie dopisano końcówkę GPW (NVDA -> NVDA.WA)
+  (db) => {
+    const rows = db
+      .prepare("SELECT id, symbol, quote_symbol FROM instruments WHERE currency <> 'PLN' AND quote_symbol LIKE '%.WA'")
+      .all() as { id: number; symbol: string; quote_symbol: string }[];
+    const upd = db.prepare("UPDATE instruments SET quote_symbol = ? WHERE id = ?");
+    for (const r of rows) {
+      const fromSymbol = toYahooSymbol(r.symbol);
+      upd.run(fromSymbol.endsWith(".WA") ? r.quote_symbol.replace(/\.WA$/, "") : fromSymbol, r.id);
+    }
+  },
 ];
 
 declare global {
