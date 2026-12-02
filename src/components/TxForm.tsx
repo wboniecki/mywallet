@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { saveTransaction, type FormState } from "@/app/actions";
 import { BOND_TYPES, BondType, detectBondType, maturityFromSeries } from "@/lib/bonds";
+import { currencyFromSymbol } from "@/lib/symbols";
 
 type Inst = { symbol: string; name: string | null; kind: string; currency: string; quote_symbol: string | null };
 type Tx = {
@@ -48,6 +49,7 @@ export default function TxForm({
   const [newKind, setNewKind] = useState(bondType ? "BOND" : "STOCK");
   const kind = existing?.kind ?? newKind;
   const [currency, setCurrency] = useState(tx?.currency ?? "PLN");
+  const [instCurrency, setInstCurrency] = useState("PLN");
   const effectiveCurrency = existing && !tx ? existing.currency : currency;
   const total = parse(quantity) * parse(priceS) + (type === "SELL" ? -1 : 1) * parse(fee);
 
@@ -94,6 +96,12 @@ export default function TxForm({
             else if (detectBondType(e.target.value)) {
               setNewKind("BOND");
               setCurrency("PLN");
+            } else {
+              const c = currencyFromSymbol(e.target.value);
+              if (c) {
+                setCurrency(c);
+                setInstCurrency(c);
+              }
             }
           }}
           placeholder="PKN, AAPL.US, EDO0935"
@@ -135,8 +143,8 @@ export default function TxForm({
           {kind !== "BOND" ? (
             <>
               <label>
-                Waluta notowań
-                <select id="inst_currency" name="inst_currency" defaultValue={effectiveCurrency}>
+                Waluta notowań instrumentu
+                <select id="inst_currency" name="inst_currency" value={instCurrency} onChange={(e) => setInstCurrency(e.target.value)}>
                   {CURRENCIES.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
