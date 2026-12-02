@@ -12,7 +12,7 @@ import { refreshMarketData } from "@/lib/jobs";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { toYahooSymbol } from "@/lib/quotes";
 import { today } from "@/lib/repo";
-import { ImportItem, mapCashOperations, readXtbFile, Skipped } from "@/lib/xtb";
+import { ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
 
@@ -258,28 +258,47 @@ export type ImportPreview = FormState & {
   skipped?: Skipped[];
   account?: string;
   imported?: number;
+  files?: { name: string; currency: string; items: number; mismatches: { symbol: string; imported: number; xtb: number }[] | null }[];
+  manualOnAccount?: { symbol: string; count: number }[];
 };
 
 export async function previewXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
-  const file = fd.get("file");
+  const files = fd.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
   const account = str(fd, "account");
-  const currency = str(fd, "currency") || "PLN";
-  if (!(file instanceof File) || file.size === 0) return { error: "Wybierz plik z eksportu XTB (.xlsx lub .csv)." };
+  const forced = str(fd, "currency"); // "auto" albo konkretna waluta
+  if (!files.length) return { error: "Wybierz plik(i) z eksportu XTB (.xlsx)." };
   if (!account) return { error: "Podaj konto, do którego trafią transakcje." };
-  try {
-    const rows = await readXtbFile(file.name, await file.arrayBuffer());
-    const { items, skipped } = mapCashOperations(rows, currency);
-    const db = getDb();
-    const dup = db.prepare("SELECT 1 FROM transactions WHERE external_id = ?");
-    const known = db.prepare("SELECT 1 FROM instruments WHERE symbol = ?");
-    return {
-      account,
-      items: items.map((i) => ({ ...i, duplicate: Boolean(dup.get(i.externalId)), newInstrument: !known.get(i.symbol) })),
-      skipped,
-    };
-  } catch (e) {
-    return { error: `Nie udało się odczytać pliku: ${(e as Error).message}` };
+  const db = getDb();
+  const dup = db.prepare("SELECT 1 FROM transactions WHERE external_id = ?");
+  const known = db.prepare("SELECT 1 FROM instruments WHERE symbol = ?");
+  const all: NonNullable<ImportPreview["items"]> = [];
+  const skipped: Skipped[] = [];
+  const summary: NonNullable<ImportPreview["files"]> = [];
+  for (const file of files) {
+    try {
+      const x = await readXtbFile(file.name, await file.arrayBuffer());
+      const currency = forced && forced !== "auto" ? forced : x.accountCurrency ?? "PLN";
+      const { items, skipped: sk } = mapCashOperations(x.rows, currency, x.openLots);
+      summary.push({
+        name: file.name,
+        currency,
+        items: items.length,
+        mismatches: x.openPositions ? reconcile(items, x.openPositions) : null,
+      });
+      all.push(...items.map((i) => ({ ...i, duplicate: Boolean(dup.get(i.externalId)), newInstrument: !known.get(i.symbol) })));
+      skipped.push(...sk);
+    } catch (e) {
+      return { error: `Nie udało się odczytać pliku ${file.name}: ${(e as Error).message}` };
+    }
   }
+  all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const manualOnAccount = db
+    .prepare(
+      `SELECT i.symbol, COUNT(*) AS count FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
+       WHERE a.name = ? AND t.source = 'manual' GROUP BY i.symbol ORDER BY i.symbol`,
+    )
+    .all(account) as { symbol: string; count: number }[];
+  return { account, items: all, skipped, files: summary, manualOnAccount };
 }
 
 export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
@@ -295,14 +314,14 @@ export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportP
   let imported = 0;
   db.transaction(() => {
     const findInst = db.prepare("SELECT id FROM instruments WHERE symbol = ?");
-    const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol) VALUES(?, NULL, 'STOCK', ?, ?)");
+    const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol) VALUES(?, ?, ?, ?, ?)");
     const addTx = db.prepare(
       `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, note, source, external_id)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,'xtb',?)`,
     );
     for (const i of items) {
       let inst = (findInst.get(i.symbol) as { id: number } | undefined)?.id;
-      if (!inst) inst = Number(addInst.run(i.symbol, i.instrumentCurrency, i.quoteSymbol).lastInsertRowid);
+      if (!inst) inst = Number(addInst.run(i.symbol, i.name ?? null, i.kind ?? "STOCK", i.instrumentCurrency, i.quoteSymbol).lastInsertRowid);
       const r = addTx.run(accountId, inst, i.type, i.date, i.quantity, i.price, i.fee, i.amount, i.tax, i.currency, i.note, i.externalId);
       imported += r.changes;
     }

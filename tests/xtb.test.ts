@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { instrumentFromXtbSymbol, mapCashOperations, parseCsv, parseTradeComment, tableToRows } from "@/lib/xtb";
+import {
+  instrumentFromXtbSymbol,
+  mapCashOperations,
+  parseCsv,
+  parseTradeComment,
+  readOpenPositions,
+  reconcile,
+  tableToRows,
+} from "@/lib/xtb";
+
+// Układ jak w eksporcie xStation (Historia konta -> Excel), dane przykładowe.
+const HEADER = ["Type", "Instrument", "Ticker", "Category", "Time", "Amount", "ID", "Comment", "Product", "Position ID"];
+const meta = [["Account number", 1], ["Cash Operations", ""], ["Date from (UTC)", "2006-01-01T00:00:00.000Z"], ["Date to (UTC)", "2026-12-02T12:00:00.000Z"]];
 
 describe("import XTB", () => {
   it("czyta komentarz transakcji", () => {
     expect(parseTradeComment("OPEN BUY 10 @ 52.10")).toEqual({ side: "OPEN", quantity: 10, price: 52.1 });
-    expect(parseTradeComment("CLOSE BUY 3/10 @ 61.5")).toEqual({ side: "CLOSE", quantity: 3, price: 61.5 });
-    expect(parseTradeComment("OPEN BUY 0.5 @ 180,25")).toEqual({ side: "OPEN", quantity: 0.5, price: 180.25 });
-    expect(parseTradeComment("deposit")).toBeNull();
+    expect(parseTradeComment("CLOSE BUY 49/75 @ 10.190")).toEqual({ side: "CLOSE", quantity: 49, price: 10.19 });
+    expect(parseTradeComment("OPEN BUY 0.7947/2.7947 @ 50.6875")).toEqual({ side: "OPEN", quantity: 0.7947, price: 50.6875 });
+    expect(parseTradeComment("Free-funds Interest 2026-10")).toBeNull();
   });
 
   it("mapuje symbole na waluty i notowania Yahoo", () => {
@@ -15,36 +27,73 @@ describe("import XTB", () => {
     expect(instrumentFromXtbSymbol("VWCE.DE")).toMatchObject({ currency: "EUR", quoteSymbol: "VWCE.DE" });
   });
 
-  it("zamienia arkusz operacji gotówkowych na transakcje", () => {
+  it("zamienia arkusz Cash Operations na transakcje", () => {
     const table = [
-      ["Cash Operations"],
-      [],
-      ["ID", "Type", "Time", "Comment", "Symbol", "Amount"],
-      ["101", "deposit", "02.01.2024 10:00:00", "Deposit", "", 5000],
-      ["102", "Stocks/ETF purchase", "03.01.2024 09:15:00", "OPEN BUY 10 @ 52.10", "PKN.PL", -521],
-      ["103", "Stocks/ETF sale", "05.03.2024 12:00:00", "CLOSE BUY 4/10 @ 60.00", "PKN.PL", 240],
-      ["104", "DIVIDENT", "20.08.2024 08:00:00", "PKN.PL PLN 4.1500/ SHR", "PKN.PL", 24.9],
-      ["105", "Withholding tax", "20.08.2024 08:00:00", "PKN.PL PLN WHT 19%", "PKN.PL", -4.73],
-      ["106", "Stocks/ETF purchase", "06.01.2024 16:00:00", "OPEN BUY 1 @ 185.00", "AAPL.US", -745.2],
-      ["", "Total", "", "", "", 4000],
+      ...meta,
+      HEADER,
+      ["Free funds interest", "", "", "", "2026-11-03T16:21:05.486Z", 0.14, "9001", "Free-funds Interest 2026-10", "My Trades", ""],
+      ["Free funds interest tax", "", "", "", "2026-11-03T16:12:10.811Z", -0.03, "9002", "Free-funds Interest Tax 2026-10", "My Trades", ""],
+      ["Withholding tax", "PZU", "PZU.PL", "STOCK", "2026-10-08T08:00:00.000Z", -19, "9003", "PZU.PL PLN WHT 19%", "My Trades", ""],
+      ["Dividend", "PZU", "PZU.PL", "STOCK", "2026-10-08T08:00:00.000Z", 100, "9004", "PZU.PL PLN 5/ SHR", "My Trades", ""],
+      ["Stock purchase", "PZU", "PZU.PL", "STOCK", "2026-09-24T12:00:00.000Z", -1500, "9005", "OPEN BUY 30 @ 50.000", "My Trades", "501"],
+      ["Stock purchase", "Bitcoin ETN", "IB1T.DE", "ETN", "2026-09-25T09:00:00.000Z", -1290, "9006", "OPEN BUY 50 @ 6.0000", "My Trades", "502"],
+      ["Close trade", "BITCOIN", "BITCOIN", "CFD", "2026-02-10T13:00:00.000Z", -5, "9007", "Profit of position #1", "My Trades", "503"],
+      ["Deposit", "", "", "", "2026-01-02T10:00:00.000Z", 2500, "9008", "BLIK deposit", "My Trades", ""],
+      ["Total", null, null, null, null, 4000],
     ];
     const { items, skipped } = mapCashOperations(tableToRows(table), "PLN");
-    expect(items).toHaveLength(4);
-    const buy = items.find((i) => i.externalId === "xtb:102")!;
-    expect(buy).toMatchObject({ type: "BUY", date: "2024-01-03", quantity: 10, price: 52.1, fee: 0, currency: "PLN" });
-    const sell = items.find((i) => i.externalId === "xtb:103")!;
-    expect(sell).toMatchObject({ type: "SELL", quantity: 4, price: 60 });
-    const div = items.find((i) => i.type === "DIVIDEND")!;
-    expect(div).toMatchObject({ amount: 24.9, tax: 4.73 });
-    // akcja w USD kupiona z konta PLN: cena efektywna w PLN
-    const aapl = items.find((i) => i.externalId === "xtb:106")!;
-    expect(aapl).toMatchObject({ currency: "PLN", instrumentCurrency: "USD" });
-    expect(aapl.price).toBeCloseTo(745.2);
-    expect(skipped.map((s) => s.id)).toEqual(["101"]);
+    expect(items.map((i) => i.externalId)).toEqual(["xtb:9005", "xtb:9006", "xtb:9004"]);
+    expect(items[0]).toMatchObject({ type: "BUY", symbol: "PZU.PL", name: "PZU", kind: "STOCK", quantity: 30, price: 50, fee: 0, instrumentCurrency: "PLN" });
+    // ETN w EUR kupiony z rachunku PLN: cena efektywna w PLN, waluta instrumentu z końcówki
+    expect(items[1]).toMatchObject({ kind: "ETF", currency: "PLN", instrumentCurrency: "EUR", quoteSymbol: "IB1T.DE" });
+    expect(items[1].price).toBeCloseTo(25.8);
+    expect(items[2]).toMatchObject({ type: "DIVIDEND", amount: 100, tax: 19 });
+    expect(skipped.map((s) => s.id).sort()).toEqual(["9001", "9002", "9007", "9008"]);
+  });
+
+  it("instrument notowany w walucie rachunku dostaje tę walutę (ETF z Londynu w USD)", () => {
+    const table = [HEADER, ["Stock purchase", "S&P 500 IT Sector", "IUIT.UK", "ETF", "2025-05-06T08:00:00.000Z", -120, "1", "OPEN BUY 3 @ 40.000", "My Trades", "7"]];
+    const { items } = mapCashOperations(tableToRows(table), "USD");
+    expect(items[0]).toMatchObject({ instrumentCurrency: "USD", currency: "USD", price: 40, quoteSymbol: "IUIT.L" });
+  });
+
+  it("opłatę SEC z następnego dnia dopina do sprzedaży tej pozycji", () => {
+    const table = [
+      HEADER,
+      ["SEC fee", "AT&T", "T.US", "STOCK", "2024-06-27T14:00:00.000Z", -0.01, "3", "Sec Fee adj T.US 20240626", "My Trades", "11"],
+      ["Stock sell", "AT&T", "T.US", "STOCK", "2024-06-26T16:00:00.000Z", 200, "2", "CLOSE BUY 10 @ 20.00", "My Trades", "11"],
+      ["Stock purchase", "AT&T", "T.US", "STOCK", "2024-05-15T14:00:00.000Z", -180, "1", "OPEN BUY 10 @ 18.00", "My Trades", "11"],
+    ];
+    const { items, skipped } = mapCashOperations(tableToRows(table), "USD");
+    expect(items.find((i) => i.type === "SELL")).toMatchObject({ fee: 0.01, price: 20 });
+    expect(skipped).toHaveLength(0);
+  });
+
+  it("rozpoznaje split po otwartych pozycjach i sprawdza zgodność", () => {
+    const cash = [HEADER, ["Stock purchase", "Dino", "DNP.PL", "STOCK", "2024-08-21T08:00:00.000Z", -600, "1", "OPEN BUY 2 @ 300.00", "My Trades", "77"]];
+    const open = [
+      ["Account number", 1],
+      ["Open Positions", ""],
+      ["Product", "Metric", "Amount", "Currency"],
+      ["My Trades", "Open position value", 700, "PLN"],
+      [],
+      ["Product", "Instrument/Position", "Ticker", "Category", "Type", "Volume", "Value", "Current price", "Open price", "Open time (UTC)"],
+      ["My Trades", "Dino", "DNP.PL", "STOCK", "", 20, 700, "", 30, ""],
+      ["My Trades", "77", "DNP.PL", "", "BUY", 20, 700, 35, 30, "2024-08-21T08:00:00.000Z"],
+    ];
+    const op = readOpenPositions(open);
+    expect(op.currency).toBe("PLN");
+    expect(op.positions).toEqual([{ symbol: "DNP.PL", quantity: 20 }]);
+    const { items } = mapCashOperations(tableToRows(cash), "PLN", op.lots);
+    expect(items[0]).toMatchObject({ quantity: 20 });
+    expect(items[0].price).toBeCloseTo(30);
+    expect(items[0].note).toContain("split 1:10");
+    expect(reconcile(items, op.positions)).toEqual([]);
+    expect(reconcile([], op.positions)).toEqual([{ symbol: "DNP.PL", imported: 0, xtb: 20 }]);
   });
 
   it("czyta CSV ze średnikiem", () => {
-    const rows = parseCsv('ID;Type;Time;Comment;Symbol;Amount\n1;Stocks/ETF purchase;2024-01-03 09:00:00;"OPEN BUY 2 @ 10.00";CDR.PL;-20\n');
+    const rows = parseCsv('ID;Type;Time;Comment;Symbol;Amount\n1;Stock purchase;2024-01-03 09:00:00;"OPEN BUY 2 @ 10.00";CDR.PL;-20\n');
     const { items } = mapCashOperations(tableToRows(rows), "PLN");
     expect(items[0]).toMatchObject({ symbol: "CDR.PL", quantity: 2, price: 10 });
   });
