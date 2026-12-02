@@ -1,0 +1,53 @@
+// Dzienne zadania w tle: kursy NBP, notowania, kopia bazy.
+import { backupNow } from "./backup";
+import { getSetting, setSetting } from "./db";
+import { fillMissingTransactionFx, refreshCurrentFx } from "./nbp";
+import { refreshQuotes } from "./quotes";
+import { currenciesInUse, today } from "./repo";
+
+export type RefreshResult = { at: string; quotes: number; fxFilled: number; errors: string[] };
+
+export async function refreshMarketData(): Promise<RefreshResult> {
+  const errors: string[] = [];
+  errors.push(...(await refreshCurrentFx(currenciesInUse())));
+  let fxFilled = 0;
+  try {
+    fxFilled = await fillMissingTransactionFx();
+  } catch (e) {
+    errors.push(`Kursy transakcji: ${(e as Error).message}`);
+  }
+  const q = await refreshQuotes();
+  errors.push(...q.errors);
+  const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, errors };
+  setSetting("last_refresh", JSON.stringify(result));
+  return result;
+}
+
+async function dailyTick() {
+  const hour = Number(process.env.DAILY_JOB_HOUR || 18);
+  const day = today();
+  if (new Date().getHours() < hour || getSetting("last_daily_job") === day) return;
+  setSetting("last_daily_job", day);
+  try {
+    await refreshMarketData();
+  } catch (e) {
+    console.error("[mywallet] odświeżenie kursów nie powiodło się", e);
+  }
+  try {
+    const f = await backupNow();
+    console.log(`[mywallet] kopia bazy: ${f}`);
+  } catch (e) {
+    console.error("[mywallet] kopia bazy nie powiodła się", e);
+  }
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __mywalletJobs: NodeJS.Timeout | undefined;
+}
+
+export function startJobs() {
+  if (globalThis.__mywalletJobs) return;
+  globalThis.__mywalletJobs = setInterval(() => void dailyTick(), 10 * 60 * 1000);
+  setTimeout(() => void dailyTick(), 15_000);
+}

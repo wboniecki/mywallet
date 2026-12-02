@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>mywallet</Name>
+  <Repository>ghcr.io/wboniecki/mywallet:latest</Repository>
+  <Registry>https://github.com/wboniecki/mywallet/pkgs/container/mywallet</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Osobisty tracker portfela akcji, ETF i obligacji skarbowych. Baza SQLite w /data, codzienne kopie w /backups.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:3000]/</WebUI>
+  <Config Name="Port WWW" Target="3000" Default="3000" Mode="tcp" Description="Port aplikacji" Type="Port" Display="always" Required="true" Mask="false">3000</Config>
+  <Config Name="Dane (baza)" Target="/data" Default="/mnt/user/appdata/mywallet" Mode="rw" Description="Katalog z plikiem bazy mywallet.db" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/mywallet</Config>
+  <Config Name="Kopie zapasowe" Target="/backups" Default="/mnt/user/backups/mywallet" Mode="rw" Description="Codzienne kopie bazy (najlepiej na innym udziale niż appdata)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/backups/mywallet</Config>
+  <Config Name="Hasło" Target="APP_PASSWORD" Default="" Mode="" Description="Hasło do logowania" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Sekret sesji" Target="SESSION_SECRET" Default="" Mode="" Description="Losowy ciąg, np. wynik: openssl rand -hex 32" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Liczba kopii" Target="BACKUP_KEEP" Default="30" Mode="" Description="Ile dziennych kopii trzymać" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+  <Config Name="Godzina zadań dziennych" Target="DAILY_JOB_HOUR" Default="18" Mode="" Description="Po tej godzinie aplikacja odświeża kursy i robi kopię" Type="Variable" Display="advanced" Required="false" Mask="false">18</Config>
+  <Config Name="Strefa czasowa" Target="TZ" Default="Europe/Warsaw" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Warsaw</Config>
+</Container>

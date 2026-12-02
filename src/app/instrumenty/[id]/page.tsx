@@ -1,0 +1,163 @@
+import { notFound } from "next/navigation";
+import ConfirmDelete from "@/components/ConfirmDelete";
+import StatusForm from "@/components/StatusForm";
+import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
+import { getDb } from "@/lib/db";
+import { CURRENCIES, price } from "@/lib/format";
+import { InstrumentRow, bondRates, today } from "@/lib/repo";
+import { deleteInstrument, deletePrice, saveInstrument, savePrice } from "../../actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function InstrumentPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number((await params).id);
+  const db = getDb();
+  const inst = db.prepare("SELECT * FROM instruments WHERE id = ?").get(id) as InstrumentRow | undefined;
+  if (!inst) notFound();
+  const prices = db.prepare("SELECT date, close, source FROM prices WHERE instrument_id = ? ORDER BY date DESC LIMIT 20").all(id) as {
+    date: string;
+    close: number;
+    source: string;
+  }[];
+  const used = (db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE instrument_id = ?").get(id) as { n: number }).n;
+  const rates = bondRates().get(id) ?? {};
+  const spec = inst.bond_type ? BOND_TYPES[inst.bond_type as BondType] : null;
+  const periods = spec ? Math.ceil(spec.termMonths / spec.periodMonths) : 0;
+  const shownPeriods = spec && spec.periodMonths === 1 ? Math.min(periods, Math.max(3, Object.keys(rates).length + 1)) : periods;
+  const firstBuy = db
+    .prepare("SELECT MIN(trade_date) AS d FROM transactions WHERE instrument_id = ? AND type = 'BUY'")
+    .get(id) as { d: string | null };
+  const example =
+    spec && firstBuy.d
+      ? bondUnitValue({ type: inst.bond_type as BondType, nominal: inst.nominal ?? 100, purchaseDate: firstBuy.d, asOf: today(), rates })
+      : null;
+
+  return (
+    <>
+      <div className="head">
+        <h1>
+          {inst.symbol} <span className="muted" style={{ fontWeight: 400 }}>{inst.name}</span>
+        </h1>
+        {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
+      </div>
+
+      <section className="panel">
+        <h2>Dane instrumentu</h2>
+        <StatusForm action={saveInstrument} className="grid" submit="Zapisz">
+          <input type="hidden" name="id" value={id} />
+          <label>
+            Symbol
+            <input id="symbol" name="symbol" defaultValue={inst.symbol} required />
+          </label>
+          <label>
+            Nazwa
+            <input id="name" name="name" defaultValue={inst.name ?? ""} />
+          </label>
+          <label>
+            Rodzaj
+            <select id="kind" name="kind" defaultValue={inst.kind}>
+              <option value="STOCK">Akcja</option>
+              <option value="ETF">ETF</option>
+              <option value="BOND">Obligacja skarbowa</option>
+            </select>
+          </label>
+          {inst.kind !== "BOND" ? (
+            <>
+              <label>
+                Waluta notowań
+                <select id="currency" name="currency" defaultValue={inst.currency}>
+                  {CURRENCIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Symbol na stooq.pl
+                <input id="quote_symbol" name="quote_symbol" defaultValue={inst.quote_symbol ?? ""} placeholder="pkn, aapl.us, vwce.de" />
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                Typ obligacji
+                <select id="bond_type" name="bond_type" defaultValue={inst.bond_type ?? ""}>
+                  {Object.entries(BOND_TYPES).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Wartość nominalna
+                <input id="nominal" name="nominal" defaultValue={String(inst.nominal ?? 100).replace(".", ",")} inputMode="decimal" />
+              </label>
+              {spec && (
+                <fieldset className="span-all grid" style={{ border: "1px dashed var(--line)", borderRadius: 8, padding: 12, margin: 0 }}>
+                  <legend className="small muted">
+                    Oprocentowanie w kolejnych {spec.periodMonths === 1 ? "miesiącach" : "latach"} (%). Puste pola przyjmują ostatnią znaną
+                    stawkę.
+                  </legend>
+                  {Array.from({ length: shownPeriods }, (_, i) => i + 1).map((p) => (
+                    <label key={p}>
+                      {spec.periodMonths === 1 ? `Miesiąc ${p}` : `Rok ${p}`}
+                      <input id={`rate_${p}`} name={`rate_${p}`} inputMode="decimal" defaultValue={rates[p] !== undefined ? String(rates[p]).replace(".", ",") : ""} />
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </>
+          )}
+        </StatusForm>
+        {spec && (
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            {spec.label}, wykup {maturityFromSeries(inst.symbol) ?? "?"}.{" "}
+            {spec.capitalized ? "Odsetki kapitalizowane co rok." : "Odsetki wypłacane, wartość wraca do nominału po każdym okresie."}
+            {example !== null && ` Szacunkowa wartość sztuki z najstarszej partii (${firstBuy.d}): ${price(example)} zł.`}
+          </p>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>{inst.kind === "BOND" ? "Ręczna wycena (zastępuje szacunek)" : "Kurs"}</h2>
+        <StatusForm action={savePrice} className="grid" submit="Zapisz kurs">
+          <input type="hidden" name="id" value={id} />
+          <label>
+            Kurs ({inst.currency})
+            <input id="close" name="close" inputMode="decimal" required />
+          </label>
+          <label>
+            Data
+            <input id="date" name="date" type="date" defaultValue={today()} />
+          </label>
+        </StatusForm>
+        {prices.length > 0 && (
+          <div className="scroll" style={{ marginTop: 12 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th className="n">Kurs</th>
+                  <th>Źródło</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {prices.map((p) => (
+                  <tr key={p.date}>
+                    <td className="num">{p.date}</td>
+                    <td className="n">{price(p.close)}</td>
+                    <td className="muted">{p.source === "manual" ? "ręcznie" : p.source}</td>
+                    <td>
+                      <ConfirmDelete action={deletePrice} id={id} extra={{ date: p.date }} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

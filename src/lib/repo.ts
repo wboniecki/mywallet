@@ -1,0 +1,144 @@
+import { getDb } from "./db";
+import { Instrument, InstrumentKind, PortfolioInput, Tx, TxType } from "./portfolio";
+
+export type AccountRow = { id: number; name: string; broker: string | null; kind: string };
+export type InstrumentRow = {
+  id: number;
+  symbol: string;
+  name: string | null;
+  kind: InstrumentKind;
+  currency: string;
+  quote_symbol: string | null;
+  bond_type: string | null;
+  nominal: number | null;
+};
+export type TxRow = {
+  id: number;
+  account_id: number;
+  instrument_id: number;
+  type: TxType;
+  trade_date: string;
+  quantity: number;
+  price: number;
+  fee: number;
+  amount: number | null;
+  tax: number;
+  currency: string;
+  fx_rate: number | null;
+  fx_date: string | null;
+  note: string | null;
+  source: string;
+  external_id: string | null;
+};
+
+export function today(): string {
+  // data w strefie czasowej serwera (ustaw TZ=Europe/Warsaw)
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function listAccounts(): AccountRow[] {
+  return getDb().prepare("SELECT id, name, broker, kind FROM accounts ORDER BY name").all() as AccountRow[];
+}
+
+export function listInstruments(): InstrumentRow[] {
+  return getDb()
+    .prepare("SELECT id, symbol, name, kind, currency, quote_symbol, bond_type, nominal FROM instruments ORDER BY symbol")
+    .all() as InstrumentRow[];
+}
+
+export function listTransactions(): TxRow[] {
+  return getDb()
+    .prepare("SELECT * FROM transactions ORDER BY trade_date DESC, id DESC")
+    .all() as TxRow[];
+}
+
+export function getTransaction(id: number): TxRow | undefined {
+  return getDb().prepare("SELECT * FROM transactions WHERE id = ?").get(id) as TxRow | undefined;
+}
+
+export function toInstrument(r: InstrumentRow): Instrument {
+  return {
+    id: r.id,
+    symbol: r.symbol,
+    name: r.name,
+    kind: r.kind,
+    currency: r.currency,
+    bondType: r.bond_type,
+    nominal: r.nominal,
+  };
+}
+
+export function toTx(r: TxRow): Tx {
+  return {
+    id: r.id,
+    accountId: r.account_id,
+    instrumentId: r.instrument_id,
+    type: r.type,
+    date: r.trade_date,
+    quantity: r.quantity,
+    price: r.price,
+    fee: r.fee,
+    amount: r.amount,
+    tax: r.tax,
+    currency: r.currency,
+    fxRate: r.fx_rate,
+  };
+}
+
+export function latestPrices(): Map<number, { close: number; date: string }> {
+  const rows = getDb()
+    .prepare(
+      `SELECT p.instrument_id, p.close, p.date FROM prices p
+       JOIN (SELECT instrument_id, MAX(date) AS d FROM prices GROUP BY instrument_id) m
+         ON m.instrument_id = p.instrument_id AND m.d = p.date`,
+    )
+    .all() as { instrument_id: number; close: number; date: string }[];
+  return new Map(rows.map((r) => [r.instrument_id, { close: r.close, date: r.date }]));
+}
+
+export function latestFx(): Map<string, { rate: number; date: string }> {
+  const rows = getDb()
+    .prepare(
+      `SELECT f.currency, f.rate, f.date FROM fx_rates f
+       JOIN (SELECT currency, MAX(date) AS d FROM fx_rates GROUP BY currency) m
+         ON m.currency = f.currency AND m.d = f.date`,
+    )
+    .all() as { currency: string; rate: number; date: string }[];
+  return new Map(rows.map((r) => [r.currency, { rate: r.rate, date: r.date }]));
+}
+
+export function bondRates(): Map<number, Record<number, number>> {
+  const rows = getDb().prepare("SELECT instrument_id, period_no, rate FROM bond_rates").all() as {
+    instrument_id: number;
+    period_no: number;
+    rate: number;
+  }[];
+  const map = new Map<number, Record<number, number>>();
+  for (const r of rows) {
+    const rec = map.get(r.instrument_id) ?? {};
+    rec[r.period_no] = r.rate;
+    map.set(r.instrument_id, rec);
+  }
+  return map;
+}
+
+export function loadPortfolioInput(): PortfolioInput {
+  const fx = latestFx();
+  return {
+    transactions: listTransactions().map(toTx),
+    instruments: new Map(listInstruments().map((r) => [r.id, toInstrument(r)])),
+    lastPrices: latestPrices(),
+    fxNow: new Map([...fx].map(([c, v]) => [c, v.rate])),
+    bondRates: bondRates(),
+    asOf: today(),
+  };
+}
+
+export function currenciesInUse(): string[] {
+  const rows = getDb()
+    .prepare("SELECT DISTINCT currency FROM instruments UNION SELECT DISTINCT currency FROM transactions")
+    .all() as { currency: string }[];
+  return rows.map((r) => r.currency).filter((c) => c !== "PLN");
+}

@@ -1,0 +1,28 @@
+{
+  "name": "mywallet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Osobisty tracker portfela akcji, ETF i obligacji skarbowych",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "better-sqlite3": "12.11.1",
+    "exceljs": "4.4.0",
+    "next": "15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "22.20.7",
+    "@types/react": "19.1.17",
+    "@types/react-dom": "19.1.11",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}
