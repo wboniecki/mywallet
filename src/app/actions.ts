@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { COOKIE, SESSION_DAYS, checkPassword, createSessionToken } from "@/lib/auth";
+import { COOKIE, SESSION_DAYS, authEnabled, checkPassword, createSessionToken, verifySessionToken } from "@/lib/auth";
 import { backupNow } from "@/lib/backup";
 import { BOND_TYPES, BondType, detectBondType } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
@@ -19,6 +19,12 @@ export type FormState = { error?: string; ok?: string };
 
 function str(fd: FormData, k: string): string {
   return String(fd.get(k) ?? "").trim();
+}
+
+/** Każda akcja (poza logowaniem) sprawdza sesję sama, bo żądania akcji omijają middleware. */
+async function requireAuth() {
+  if (!authEnabled()) return;
+  if (!(await verifySessionToken((await cookies()).get(COOKIE)?.value))) redirect("/login");
 }
 
 function revalidateAll() {
@@ -40,6 +46,7 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
 }
 
 export async function logout() {
+  await requireAuth();
   (await cookies()).delete(COOKIE);
   redirect("/login");
 }
@@ -58,6 +65,7 @@ function ensureAccount(name: string, opts?: { currency: string; trackCash: boole
 }
 
 export async function saveAccount(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const id = Number(str(fd, "id")) || null;
   const name = str(fd, "name");
   const broker = str(fd, "broker") || null;
@@ -79,6 +87,7 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
 }
 
 export async function deleteAccount(fd: FormData) {
+  await requireAuth();
   const id = Number(fd.get("id"));
   const db = getDb();
   const used = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id = ?").get(id) as { n: number };
@@ -108,6 +117,7 @@ function upsertInstrument(fd: FormData, symbol: string): number | string {
 }
 
 export async function saveInstrument(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const id = Number(str(fd, "id"));
   const db = getDb();
   const kind = str(fd, "kind");
@@ -146,6 +156,7 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
 }
 
 export async function deleteInstrument(fd: FormData) {
+  await requireAuth();
   const id = Number(fd.get("id"));
   const db = getDb();
   const used = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE instrument_id = ?").get(id) as { n: number };
@@ -155,6 +166,7 @@ export async function deleteInstrument(fd: FormData) {
 }
 
 export async function savePrice(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const id = Number(str(fd, "id"));
   const close = parseNumber(fd.get("close"));
   const date = str(fd, "date") || today();
@@ -169,6 +181,7 @@ export async function savePrice(_: FormState, fd: FormData): Promise<FormState> 
 }
 
 export async function deletePrice(fd: FormData) {
+  await requireAuth();
   getDb().prepare("DELETE FROM prices WHERE instrument_id = ? AND date = ?").run(Number(fd.get("id")), String(fd.get("date")));
   revalidateAll();
 }
@@ -176,6 +189,7 @@ export async function deletePrice(fd: FormData) {
 // ---------- transakcje ----------
 
 export async function saveTransaction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const db = getDb();
   const id = Number(str(fd, "id")) || null;
   const type = str(fd, "type");
@@ -236,12 +250,14 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
 }
 
 export async function deleteTransaction(fd: FormData) {
+  await requireAuth();
   getDb().prepare("DELETE FROM transactions WHERE id = ?").run(Number(fd.get("id")));
   revalidateAll();
   redirect("/transakcje");
 }
 
 export async function saveCashOperation(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const db = getDb();
   const id = Number(str(fd, "id")) || null;
   const accountId = Number(str(fd, "account_id"));
@@ -272,6 +288,7 @@ export async function saveCashOperation(_: FormState, fd: FormData): Promise<For
 // ---------- dane ----------
 
 export async function refreshNow(): Promise<FormState> {
+  await requireAuth();
   const r = await refreshMarketData();
   revalidateAll();
   const msg = `Zaktualizowano notowania: ${r.quotes}, uzupełnione kursy walut transakcji: ${r.fxFilled}.`;
@@ -280,6 +297,7 @@ export async function refreshNow(): Promise<FormState> {
 
 /** Usuwa operacje z importu XTB z wybranego konta (instrumenty, kursy i ręczne wpisy zostają). */
 export async function deleteImported(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   const accountId = Number(str(fd, "account_id"));
   const db = getDb();
   const acc = db.prepare("SELECT name FROM accounts WHERE id = ?").get(accountId) as { name: string } | undefined;
@@ -298,6 +316,7 @@ export async function deleteImported(_: FormState, fd: FormData): Promise<FormSt
 
 /** Czyści całą bazę (tylko gdy ALLOW_DB_RESET=true, np. w kontenerze testowym). */
 export async function resetDatabase(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
   if (process.env.ALLOW_DB_RESET !== "true") return { error: "Czyszczenie bazy jest wyłączone (ALLOW_DB_RESET)." };
   if (str(fd, "confirm").toUpperCase() !== "WYCZYŚĆ") return { error: "Wpisz WYCZYŚĆ, żeby potwierdzić." };
   let file: string;
@@ -316,6 +335,7 @@ export async function resetDatabase(_: FormState, fd: FormData): Promise<FormSta
 }
 
 export async function backupAction(): Promise<FormState> {
+  await requireAuth();
   try {
     const f = await backupNow();
     revalidateAll();
@@ -357,6 +377,7 @@ function accountCurrencyConflict(name: string, currency: string): string | null 
 }
 
 export async function previewXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
+  await requireAuth();
   const files = fd.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
   const prefix = str(fd, "account");
   const forced = str(fd, "currency"); // "auto" albo konkretna waluta
@@ -426,6 +447,7 @@ export async function previewXtb(_: ImportPreview, fd: FormData): Promise<Import
 }
 
 export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
+  await requireAuth();
   const raw = str(fd, "payload");
   let items: (ImportItem & { account: string })[];
   try {
