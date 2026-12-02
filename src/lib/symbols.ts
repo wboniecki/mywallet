@@ -39,3 +39,22 @@ export function toYahooSymbol(symbol: string): string {
   if (YAHOO_SUFFIXES.has(suffix)) return s;
   return s;
 }
+
+const SUFFIX_CCY: Record<string, string> = {
+  PL: "PLN", WA: "PLN",
+  US: "USD",
+  UK: "GBP", L: "GBP",
+  DE: "EUR", F: "EUR", FR: "EUR", PA: "EUR", NL: "EUR", AS: "EUR", IT: "EUR", MI: "EUR", ES: "EUR", MC: "EUR",
+  BE: "EUR", BR: "EUR", PT: "EUR", LS: "EUR", FI: "EUR", HE: "EUR", IE: "EUR", IR: "EUR", AT: "EUR", VI: "EUR",
+  CH: "CHF", SW: "CHF",
+  DK: "DKK", CO: "DKK",
+  SE: "SEK", ST: "SEK",
+  NO: "NOK", OL: "NOK",
+  CZ: "CZK", PR: "CZK",
+};
+
+/** Waluta notowań zgadnięta z końcówki symbolu (NVDA.US -> USD, VWCE.DE -> EUR). Bez końcówki: null. */
+export function currencyFromSymbol(symbol: string): string | null {
+  const m = symbol.trim().toUpperCase().match(/\.([A-Z]{1,2})$/);
+  return m ? SUFFIX_CCY[m[1]] ?? null : null;
+}

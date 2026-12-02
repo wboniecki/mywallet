@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { migrate, openDb } from "@/lib/db";
 import { parseYahooChart } from "@/lib/quotes";
-import { toYahooSymbol } from "@/lib/symbols";
+import { currencyFromSymbol, toYahooSymbol } from "@/lib/symbols";
 
 describe("notowania Yahoo", () => {
   it("przelicza symbole na format Yahoo", () => {
@@ -12,6 +12,14 @@ describe("notowania Yahoo", () => {
     expect(toYahooSymbol("VUSA.UK")).toBe("VUSA.L");
     expect(toYahooSymbol("PKN.WA")).toBe("PKN.WA");
     expect(toYahooSymbol("VUSA.L")).toBe("VUSA.L");
+  });
+
+  it("zgaduje walutę z końcówki symbolu", () => {
+    expect(currencyFromSymbol("NVDA.US")).toBe("USD");
+    expect(currencyFromSymbol("vwce.de")).toBe("EUR");
+    expect(currencyFromSymbol("VUSA.L")).toBe("GBP");
+    expect(currencyFromSymbol("PKN.WA")).toBe("PLN");
+    expect(currencyFromSymbol("PKN")).toBeNull();
   });
 
   it("czyta odpowiedź wykresu", () => {
