@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "@/lib/db";
-import { parseYahooChart } from "@/lib/quotes";
-import { currencyFromSymbol, toYahooSymbol } from "@/lib/symbols";
+import { parseYahooChart, refreshQuotes } from "@/lib/quotes";
+import { currencyFromSymbol, normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 
 describe("notowania Yahoo", () => {
   it("przelicza symbole na format Yahoo", () => {
@@ -60,5 +60,62 @@ describe("notowania Yahoo", () => {
       { symbol: "XTB", quote_symbol: "XTB.WA" },
     ]);
     db.close();
+  });
+  it("ręcznie wpisany symbol notowań traktuje jako Yahoo", () => {
+    expect(normalizeQuoteSymbol("nvda")).toBe("NVDA");
+    expect(normalizeQuoteSymbol("T")).toBe("T");
+    expect(normalizeQuoteSymbol("NVDA.US")).toBe("NVDA");
+    expect(normalizeQuoteSymbol("pkn.pl")).toBe("PKN.WA");
+    expect(normalizeQuoteSymbol("VUSA.UK")).toBe("VUSA.L");
+    expect(normalizeQuoteSymbol("PKN.WA")).toBe("PKN.WA");
+  });
+
+  it("migracja 3 zdejmuje końcówkę .WA ze spółek zagranicznych", () => {
+    const db = openDb(":memory:");
+    db.pragma("user_version = 2");
+    db.prepare(
+      "INSERT INTO instruments(symbol, kind, currency, quote_symbol) VALUES('NVDA.US','STOCK','USD','NVDA.WA'),('AMD','STOCK','USD','AMD.WA'),('XTB.PL','STOCK','PLN','XTB.WA')",
+    ).run();
+    migrate(db);
+    expect(db.prepare("SELECT symbol, quote_symbol FROM instruments ORDER BY symbol").all()).toEqual([
+      { symbol: "AMD", quote_symbol: "AMD" },
+      { symbol: "NVDA.US", quote_symbol: "NVDA" },
+      { symbol: "XTB.PL", quote_symbol: "XTB.WA" },
+    ]);
+    db.close();
+  });
+
+  describe("odświeżanie", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      globalThis.__mywalletDb?.close();
+      globalThis.__mywalletDb = undefined;
+    });
+
+    it("pobiera tylko otwarte pozycje i używa zapisanego symbolu bez zmian", async () => {
+      const db = openDb(":memory:");
+      globalThis.__mywalletDb = db;
+      db.prepare("INSERT INTO accounts(id, name) VALUES(1, 'XTB')").run();
+      db.prepare(
+        "INSERT INTO instruments(id, symbol, kind, currency, quote_symbol) VALUES(1,'T.US','STOCK','USD','T'),(2,'AMCR.US','STOCK','USD','AMCR'),(3,'NVDA.US','STOCK','USD','NVDA')",
+      ).run();
+      // T.US: otwarta; AMCR.US: kupiona i sprzedana; NVDA.US: bez transakcji
+      db.prepare(
+        `INSERT INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, currency) VALUES
+         (1,1,'BUY','2024-05-15',10,18,'USD'),(1,2,'BUY','2024-05-15',10,10,'USD'),(1,2,'SELL','2024-06-11',10,11,'USD')`,
+      ).run();
+      const urls: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        urls.push(url);
+        return new Response(
+          JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: 27.5, regularMarketTime: 1764689400, currency: "USD" } }] } }),
+          { status: 200 },
+        );
+      });
+      const r = await refreshQuotes();
+      expect(r).toEqual({ updated: 1, errors: [] });
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).toContain("/chart/T?");
+    });
   });
 });

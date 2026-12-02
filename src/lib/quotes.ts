@@ -58,7 +58,7 @@ export function parseYahooChart(json: ChartResponse): Quote | null {
 }
 
 export async function fetchYahoo(symbol: string): Promise<Quote | null> {
-  const y = toYahooSymbol(symbol);
+  const y = symbol.trim().toUpperCase(); // zapisany symbol jest już w formacie Yahoo
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?range=5d&interval=1d`;
   const res = await fetch(url, {
     cache: "no-store",
@@ -73,7 +73,12 @@ export async function fetchYahoo(symbol: string): Promise<Quote | null> {
 export async function refreshQuotes(): Promise<{ updated: number; errors: string[] }> {
   const db = getDb();
   const insts = db
-    .prepare("SELECT id, symbol, currency, quote_symbol FROM instruments WHERE kind <> 'BOND' AND quote_symbol IS NOT NULL AND quote_symbol <> ''")
+    .prepare(
+      `SELECT i.id, i.symbol, i.currency, i.quote_symbol FROM instruments i
+       WHERE i.kind <> 'BOND' AND i.quote_symbol IS NOT NULL AND i.quote_symbol <> ''
+         AND (SELECT COALESCE(SUM(CASE t.type WHEN 'BUY' THEN t.quantity WHEN 'SELL' THEN -t.quantity ELSE 0 END), 0)
+              FROM transactions t WHERE t.instrument_id = i.id) > 0.000001`,
+    )
     .all() as { id: number; symbol: string; currency: string; quote_symbol: string }[];
   const stmt = db.prepare(
     "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
@@ -84,7 +89,7 @@ export async function refreshQuotes(): Promise<{ updated: number; errors: string
     try {
       const q = await fetchYahoo(i.quote_symbol);
       if (!q) {
-        errors.push(`${i.symbol}: brak notowań dla „${toYahooSymbol(i.quote_symbol)}” (popraw symbol notowań w karcie instrumentu)`);
+        errors.push(`${i.symbol}: brak notowań dla „${i.quote_symbol}” (popraw symbol notowań w karcie instrumentu)`);
         continue;
       }
       if (q.currency && q.currency !== i.currency) {

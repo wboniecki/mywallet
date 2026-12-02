@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { commitXtb, previewXtb, type ImportPreview } from "@/app/actions";
 
 const TX: Record<string, string> = { BUY: "Kupno", SELL: "Sprzedaż", DIVIDEND: "Dywidenda" };
@@ -14,7 +14,15 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
 
   return (
     <>
-      <form action={previewAction} className="grid panel">
+      <form
+        className="grid panel"
+        onSubmit={(e) => {
+          // bez automatycznego czyszczenia formularza przez React (wybrane pliki zostają)
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => previewAction(fd));
+        }}
+      >
         <label className="span-all">
           Pliki z xStation (.xlsx, po jednym na rachunek walutowy, można zaznaczyć kilka naraz)
           <input id="file" name="file" type="file" accept=".xlsx,.csv" multiple required />

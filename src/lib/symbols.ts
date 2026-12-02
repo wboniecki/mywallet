@@ -21,6 +21,17 @@ const SUFFIX_TO_YAHOO: Record<string, string> = {
   NO: ".OL",
   CZ: ".PR",
 };
+/**
+ * Symbol notowań wpisany ręcznie: traktowany jako symbol Yahoo (NVDA, PKN.WA, VUSA.L).
+ * Przeliczamy tylko końcówki w stylu XTB/stooq (.US, .PL, .UK …); bez końcówki zostaje bez zmian.
+ */
+export function normalizeQuoteSymbol(symbol: string): string {
+  const s = symbol.trim().toUpperCase();
+  const m = s.match(/^(.+)\.([A-Z]{2})$/);
+  if (m && m[2] in SUFFIX_TO_YAHOO) return `${m[1]}${SUFFIX_TO_YAHOO[m[2]]}`;
+  return s;
+}
+
 const YAHOO_SUFFIXES = new Set(["WA", "L", "DE", "F", "PA", "AS", "MI", "MC", "BR", "LS", "HE", "IR", "VI", "SW", "CO", "ST", "OL", "PR", "TO", "HK", "T", "AX"]);
 
 /**
