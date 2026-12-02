@@ -1,4 +1,6 @@
 // Import historii operacji gotówkowych z XTB (xStation: Historia konta -> eksport do Excela).
+import { toYahooSymbol } from "./symbols";
+
 // Układ kolumn trzeba potwierdzić na prawdziwym pliku; parser szuka nagłówków po nazwach.
 
 export type RawRow = {
@@ -52,11 +54,10 @@ const SUFFIX_CCY: Record<string, string> = {
 export function instrumentFromXtbSymbol(symbol: string): { symbol: string; quoteSymbol: string; currency: string } {
   const s = symbol.trim().toUpperCase();
   const m = s.match(/^(.+)\.([A-Z]{2})(?:_\d+)?$/);
-  if (!m) return { symbol: s, quoteSymbol: s.toLowerCase(), currency: "PLN" };
+  if (!m) return { symbol: s, quoteSymbol: toYahooSymbol(s), currency: "PLN" };
   const [, base, suffix] = m;
   const currency = SUFFIX_CCY[suffix] ?? "PLN";
-  // stooq: spółki z GPW bez sufiksu, zagraniczne z sufiksem rynku
-  const quoteSymbol = suffix === "PL" ? base.toLowerCase() : `${base.toLowerCase()}.${suffix.toLowerCase()}`;
+  const quoteSymbol = toYahooSymbol(`${base}.${suffix}`);
   return { symbol: `${base}.${suffix}`, quoteSymbol, currency };
 }
 

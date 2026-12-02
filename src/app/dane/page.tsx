@@ -19,7 +19,7 @@ export default function DataPage() {
       <section className="panel">
         <h2>Notowania i kursy walut</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Odświeżane automatycznie codziennie po {hour}:00. Notowania ze stooq.pl, kursy walut ze średnich NBP. Kurs wpisany ręcznie nie jest
+          Odświeżane automatycznie codziennie po {hour}:00. Notowania z Yahoo Finance, kursy walut ze średnich NBP. Kurs wpisany ręcznie nie jest
           nadpisywany.
         </p>
         {info && (
