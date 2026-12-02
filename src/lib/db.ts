@@ -98,6 +98,65 @@ const MIGRATIONS: Migration[] = [
       upd.run(fromSymbol.endsWith(".WA") ? r.quote_symbol.replace(/\.WA$/, "") : fromSymbol, r.id);
     }
   },
+  // 4: konta z walutą i saldem gotówki; operacje gotówkowe (wpłaty, odsetki, opłaty) bez instrumentu
+  (db) => {
+    db.exec(`
+      ALTER TABLE accounts ADD COLUMN currency TEXT NOT NULL DEFAULT 'PLN';
+      ALTER TABLE accounts ADD COLUMN track_cash INTEGER NOT NULL DEFAULT 0;
+
+      CREATE TABLE transactions_new (
+        id INTEGER PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES accounts(id),
+        instrument_id INTEGER REFERENCES instruments(id),
+        type TEXT NOT NULL CHECK (type IN ('BUY','SELL','DIVIDEND','DEPOSIT','WITHDRAWAL','INTEREST','FEE','TAX','OTHER')),
+        trade_date TEXT NOT NULL,
+        quantity REAL NOT NULL DEFAULT 0,
+        price REAL NOT NULL DEFAULT 0,
+        fee REAL NOT NULL DEFAULT 0,
+        amount REAL,
+        tax REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'PLN',
+        fx_rate REAL,
+        fx_date TEXT,
+        note TEXT,
+        source TEXT NOT NULL DEFAULT 'manual',
+        external_id TEXT UNIQUE,
+        cash REAL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        CHECK (instrument_id IS NOT NULL OR type NOT IN ('BUY','SELL','DIVIDEND'))
+      );
+      INSERT INTO transactions_new(id, account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, fx_rate, fx_date, note, source, external_id, created_at)
+        SELECT id, account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, fx_rate, fx_date, note, source, external_id, created_at FROM transactions;
+      DROP TABLE transactions;
+      ALTER TABLE transactions_new RENAME TO transactions;
+      CREATE INDEX idx_tx_date ON transactions(trade_date);
+      CREATE INDEX idx_tx_account ON transactions(account_id);
+    `);
+
+    // Konto z importem XTB w kilku walutach rozdzielamy na konta walutowe: XTB -> XTB_PLN, XTB_USD...
+    const accounts = db
+      .prepare("SELECT DISTINCT a.id, a.name FROM accounts a JOIN transactions t ON t.account_id = a.id WHERE t.source = 'xtb'")
+      .all() as { id: number; name: string }[];
+    for (const a of accounts) {
+      const currencies = (
+        db.prepare("SELECT DISTINCT currency FROM transactions WHERE account_id = ? AND source = 'xtb'").all(a.id) as { currency: string }[]
+      ).map((r) => r.currency);
+      for (const cur of currencies) {
+        const name = a.name.toUpperCase().endsWith(`_${cur}`) ? a.name : `${a.name}_${cur}`;
+        let target = (db.prepare("SELECT id FROM accounts WHERE name = ?").get(name) as { id: number } | undefined)?.id;
+        if (!target) {
+          target = Number(
+            db
+              .prepare("INSERT INTO accounts(name, broker, kind, currency, track_cash) SELECT ?, COALESCE(broker, 'XTB'), kind, ?, 1 FROM accounts WHERE id = ?")
+              .run(name, cur, a.id).lastInsertRowid,
+          );
+        } else db.prepare("UPDATE accounts SET currency = ?, track_cash = 1 WHERE id = ?").run(cur, target);
+        db.prepare("UPDATE transactions SET account_id = ? WHERE account_id = ? AND source = 'xtb' AND currency = ?").run(target, a.id, cur);
+      }
+      const left = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id = ?").get(a.id) as { n: number };
+      if (left.n === 0) db.prepare("DELETE FROM accounts WHERE id = ?").run(a.id);
+    }
+  },
 ];
 
 declare global {
@@ -105,9 +164,10 @@ declare global {
   var __mywalletDb: Database.Database | undefined;
 }
 
-export function migrate(db: Database.Database) {
+/** Uruchamia brakujące migracje (opcjonalnie tylko do wersji `upTo`, np. w testach). */
+export function migrate(db: Database.Database, upTo: number = MIGRATIONS.length) {
   const version = db.pragma("user_version", { simple: true }) as number;
-  for (let i = version; i < MIGRATIONS.length; i++) {
+  for (let i = version; i < Math.min(upTo, MIGRATIONS.length); i++) {
     db.transaction(() => {
       const m = MIGRATIONS[i];
       if (typeof m === "string") db.exec(m);

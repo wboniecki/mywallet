@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  cashSum,
   instrumentFromXtbSymbol,
   mapCashOperations,
   parseCsv,
   parseTradeComment,
+  readCashSummary,
   readOpenPositions,
   reconcile,
   tableToRows,
@@ -39,16 +41,32 @@ describe("import XTB", () => {
       ["Stock purchase", "Bitcoin ETN", "IB1T.DE", "ETN", "2026-09-25T09:00:00.000Z", -1290, "9006", "OPEN BUY 50 @ 6.0000", "My Trades", "502"],
       ["Close trade", "BITCOIN", "BITCOIN", "CFD", "2026-02-10T13:00:00.000Z", -5, "9007", "Profit of position #1", "My Trades", "503"],
       ["Deposit", "", "", "", "2026-01-02T10:00:00.000Z", 2500, "9008", "BLIK deposit", "My Trades", ""],
+      ["Withdrawal", "", "", "", "2026-01-05T10:00:00.000Z", -100, "9009", "Withdrawal to bank", "My Trades", ""],
+      ["Transfer", "", "", "", "2026-01-06T10:00:00.000Z", 50, "9010", "Transfer from USD", "My Trades", ""],
       ["Total", null, null, null, null, 4000],
     ];
     const { items, skipped } = mapCashOperations(tableToRows(table), "PLN");
-    expect(items.map((i) => i.externalId)).toEqual(["xtb:9005", "xtb:9006", "xtb:9004"]);
-    expect(items[0]).toMatchObject({ type: "BUY", symbol: "PZU.PL", name: "PZU", kind: "STOCK", quantity: 30, price: 50, fee: 0, instrumentCurrency: "PLN" });
+    const trades = items.filter((i) => i.symbol);
+    expect(trades.map((i) => i.externalId)).toEqual(["xtb:9005", "xtb:9006", "xtb:9004"]);
+    expect(trades[0]).toMatchObject({ type: "BUY", symbol: "PZU.PL", name: "PZU", kind: "STOCK", quantity: 30, price: 50, fee: 0, instrumentCurrency: "PLN" });
     // ETN w EUR kupiony z rachunku PLN: cena efektywna w PLN, waluta instrumentu z końcówki
-    expect(items[1]).toMatchObject({ kind: "ETF", currency: "PLN", instrumentCurrency: "EUR", quoteSymbol: "IB1T.DE" });
-    expect(items[1].price).toBeCloseTo(25.8);
-    expect(items[2]).toMatchObject({ type: "DIVIDEND", amount: 100, tax: 19 });
-    expect(skipped.map((s) => s.id).sort()).toEqual(["9001", "9002", "9007", "9008"]);
+    expect(trades[1]).toMatchObject({ kind: "ETF", currency: "PLN", instrumentCurrency: "EUR", quoteSymbol: "IB1T.DE", cash: -1290 });
+    expect(trades[1].price).toBeCloseTo(25.8);
+    expect(trades[2]).toMatchObject({ type: "DIVIDEND", amount: 100, tax: 19, cash: 81 });
+    // operacje gotówkowe: wpłata, wynik CFD, odsetki i podatek od nich
+    const cash = Object.fromEntries(items.filter((i) => !i.symbol).map((i) => [i.externalId, [i.type, i.cash]]));
+    expect(cash).toEqual({
+      "xtb:9001": ["INTEREST", 0.14],
+      "xtb:9002": ["TAX", -0.03],
+      "xtb:9007": ["OTHER", -5],
+      "xtb:9008": ["DEPOSIT", 2500],
+      "xtb:9009": ["WITHDRAWAL", -100],
+      "xtb:9010": ["DEPOSIT", 50],
+    });
+    expect(skipped).toEqual([]);
+    // saldo = suma kwot z arkusza (wiersz Total)
+    expect(readCashSummary(table)).toEqual({ total: 4000, dateFrom: "2006-01-01" });
+    expect(cashSum(items)).toBeCloseTo(0.14 - 0.03 - 19 + 100 - 1500 - 1290 - 5 + 2500 - 100 + 50);
   });
 
   it("instrument notowany w walucie rachunku dostaje tę walutę (ETF z Londynu w USD)", () => {
@@ -65,7 +83,7 @@ describe("import XTB", () => {
       ["Stock purchase", "AT&T", "T.US", "STOCK", "2024-05-15T14:00:00.000Z", -180, "1", "OPEN BUY 10 @ 18.00", "My Trades", "11"],
     ];
     const { items, skipped } = mapCashOperations(tableToRows(table), "USD");
-    expect(items.find((i) => i.type === "SELL")).toMatchObject({ fee: 0.01, price: 20 });
+    expect(items.find((i) => i.type === "SELL")).toMatchObject({ fee: 0.01, price: 20, cash: 199.99 });
     expect(skipped).toHaveLength(0);
   });
 

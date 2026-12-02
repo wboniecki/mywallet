@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
 import { migrate, openDb } from "@/lib/db";
 import { parseYahooChart, refreshQuotes } from "@/lib/quotes";
 import { currencyFromSymbol, normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
@@ -49,9 +50,9 @@ describe("notowania Yahoo", () => {
   });
 
   it("migracja przestawia zapisane symbole stooq na Yahoo", () => {
-    const db = openDb(":memory:");
-    // symulacja bazy sprzed migracji 2
-    db.pragma("user_version = 1");
+    // baza sprzed migracji 2
+    const db = new Database(":memory:");
+    migrate(db, 1);
     db.prepare("INSERT INTO instruments(symbol, kind, currency, quote_symbol) VALUES('XTB','STOCK','PLN','xtb'),('NVDA.US','STOCK','USD','nvda.us')").run();
     migrate(db);
     const rows = db.prepare("SELECT symbol, quote_symbol FROM instruments ORDER BY symbol").all();
@@ -71,8 +72,8 @@ describe("notowania Yahoo", () => {
   });
 
   it("migracja 3 zdejmuje końcówkę .WA ze spółek zagranicznych", () => {
-    const db = openDb(":memory:");
-    db.pragma("user_version = 2");
+    const db = new Database(":memory:");
+    migrate(db, 2);
     db.prepare(
       "INSERT INTO instruments(symbol, kind, currency, quote_symbol) VALUES('NVDA.US','STOCK','USD','NVDA.WA'),('AMD','STOCK','USD','AMD.WA'),('XTB.PL','STOCK','PLN','XTB.WA')",
     ).run();

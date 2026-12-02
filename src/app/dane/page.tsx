@@ -3,7 +3,7 @@ import { BACKUP_DIR, listBackups } from "@/lib/backup";
 import { DB_PATH, getSetting } from "@/lib/db";
 import { price } from "@/lib/format";
 import { latestFx } from "@/lib/repo";
-import { backupAction, refreshNow } from "../actions";
+import { backupAction, refreshNow, resetDatabase } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +60,22 @@ export default function DataPage() {
           </ul>
         )}
       </section>
+
+      {process.env.ALLOW_DB_RESET === "true" && (
+        <section className="panel">
+          <h2>Czyszczenie bazy (tryb testowy)</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Usuwa wszystkie konta, instrumenty, transakcje, notowania i kursy. Przed czyszczeniem powstaje kopia bazy. Opcja jest widoczna, bo
+            kontener ma ustawione <code>ALLOW_DB_RESET=true</code>; na kontenerze z prawdziwym portfelem tej zmiennej nie ustawiaj.
+          </p>
+          <StatusForm action={resetDatabase} className="grid" submit="Wyczyść bazę" primary={false}>
+            <label>
+              Wpisz WYCZYŚĆ, żeby potwierdzić
+              <input id="reset-confirm" name="confirm" autoComplete="off" required />
+            </label>
+          </StatusForm>
+        </section>
+      )}
 
       <section className="panel">
         <h2>Eksport</h2>
