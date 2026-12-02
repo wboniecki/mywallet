@@ -143,11 +143,11 @@ export default function TxForm({
                 </select>
               </label>
               <label>
-                Symbol na stooq.pl
-                <input id="inst_quote" name="inst_quote" placeholder={sym.toLowerCase()} />
+                Symbol notowań (Yahoo)
+                <input id="inst_quote" name="inst_quote" placeholder={sym.includes(".") ? sym : `${sym}.WA`} />
               </label>
               <p className="span-all small muted" style={{ margin: 0 }}>
-                Symbol notowań: spółki z GPW bez końcówki (pkn), zagraniczne z rynkiem (aapl.us, vwce.de). Puste = symbol małymi literami.
+                Symbol notowań jak na finance.yahoo.com: GPW z końcówką .WA (PKN.WA), USA bez końcówki (NVDA), Xetra .DE (VWCE.DE), Londyn .L. Można też wpisać styl XTB (NVDA.US, PKN.PL). Puste = symbol instrumentu.
               </p>
             </>
           ) : (

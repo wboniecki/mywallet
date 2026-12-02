@@ -9,10 +9,10 @@ describe("import XTB", () => {
     expect(parseTradeComment("deposit")).toBeNull();
   });
 
-  it("mapuje symbole na waluty i stooq", () => {
-    expect(instrumentFromXtbSymbol("PKN.PL")).toEqual({ symbol: "PKN.PL", quoteSymbol: "pkn", currency: "PLN" });
-    expect(instrumentFromXtbSymbol("AAPL.US")).toEqual({ symbol: "AAPL.US", quoteSymbol: "aapl.us", currency: "USD" });
-    expect(instrumentFromXtbSymbol("VWCE.DE")).toMatchObject({ currency: "EUR", quoteSymbol: "vwce.de" });
+  it("mapuje symbole na waluty i notowania Yahoo", () => {
+    expect(instrumentFromXtbSymbol("PKN.PL")).toEqual({ symbol: "PKN.PL", quoteSymbol: "PKN.WA", currency: "PLN" });
+    expect(instrumentFromXtbSymbol("AAPL.US")).toEqual({ symbol: "AAPL.US", quoteSymbol: "AAPL", currency: "USD" });
+    expect(instrumentFromXtbSymbol("VWCE.DE")).toMatchObject({ currency: "EUR", quoteSymbol: "VWCE.DE" });
   });
 
   it("zamienia arkusz operacji gotówkowych na transakcje", () => {

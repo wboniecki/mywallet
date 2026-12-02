@@ -1,12 +1,14 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { toYahooSymbol } from "./symbols";
 
 export const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
 export const DB_PATH = path.join(DATA_DIR, "mywallet.db");
 
 // Kolejne migracje schematu. Nigdy nie zmieniaj istniejących wpisów, tylko dopisuj nowe.
-const MIGRATIONS: string[] = [
+type Migration = string | ((db: Database.Database) => void);
+const MIGRATIONS: Migration[] = [
   `
   CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
@@ -76,6 +78,15 @@ const MIGRATIONS: string[] = [
     value TEXT
   );
   `,
+  // 2: stooq zablokował pobieranie, przechodzimy na symbole Yahoo (pkn -> PKN.WA, nvda.us -> NVDA)
+  (db) => {
+    const rows = db.prepare("SELECT id, quote_symbol FROM instruments WHERE quote_symbol IS NOT NULL AND quote_symbol <> ''").all() as {
+      id: number;
+      quote_symbol: string;
+    }[];
+    const upd = db.prepare("UPDATE instruments SET quote_symbol = ? WHERE id = ?");
+    for (const r of rows) upd.run(toYahooSymbol(r.quote_symbol), r.id);
+  },
 ];
 
 declare global {
@@ -87,7 +98,9 @@ export function migrate(db: Database.Database) {
   const version = db.pragma("user_version", { simple: true }) as number;
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[i]);
+      const m = MIGRATIONS[i];
+      if (typeof m === "string") db.exec(m);
+      else m(db);
       db.pragma(`user_version = ${i + 1}`);
     })();
   }

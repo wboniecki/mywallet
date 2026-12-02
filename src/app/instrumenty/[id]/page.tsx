@@ -72,8 +72,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                 </select>
               </label>
               <label>
-                Symbol na stooq.pl
-                <input id="quote_symbol" name="quote_symbol" defaultValue={inst.quote_symbol ?? ""} placeholder="pkn, aapl.us, vwce.de" />
+                Symbol notowań (Yahoo)
+                <input id="quote_symbol" name="quote_symbol" defaultValue={inst.quote_symbol ?? ""} placeholder="PKN.WA, NVDA, VWCE.DE" />
               </label>
             </>
           ) : (

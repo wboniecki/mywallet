@@ -8,7 +8,7 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
 - **Transakcje**: kupno, sprzedaż, dywidenda / odsetki (kwota brutto i podatek pobrany u źródła), z kontem, prowizją, walutą i notatką. Edycja i usuwanie.
 - **Pozycje**: ilość, średnia cena, koszt i wartość w PLN, wynik w zł i %, dywidendy, udział w portfelu; filtr po kontach; zamknięte pozycje z wynikiem zrealizowanym.
 - **Waluty**: koszt w PLN po kursie średnim NBP z dnia roboczego poprzedzającego transakcję (jak przy PIT-38), wycena po najnowszym kursie NBP.
-- **Notowania**: codziennie ze stooq.pl (symbole: `pkn`, `cdr`, `aapl.us`, `vwce.de` …), z możliwością ręcznego kursu.
+- **Notowania**: codziennie z Yahoo Finance (symbole jak na finance.yahoo.com: `PKN.WA`, `NVDA`, `VWCE.DE`, `VUSA.L`; styl XTB `NVDA.US`, `PKN.PL` jest przeliczany automatycznie), z możliwością ręcznego kursu. stooq.pl od 2026 r. blokuje automatyczne pobieranie.
 - **Obligacje skarbowe** (OTS, ROR, DOR, TOS, COI, EDO, ROS, ROD): seria rozpoznawana z symbolu (np. `EDO0935`), wycena szacunkowa z oprocentowania w kolejnych okresach (kapitalizacja dla TOS/EDO/ROS/ROD, odsetki wypłacane dla COI/ROR/DOR/OTS). Wartość brutto, bez podatku i opłaty za przedterminowy wykup. Partie rozliczane FIFO.
 - **Import z XTB**: plik z xStation (Historia konta → eksport do Excela), arkusz operacji gotówkowych. Podgląd przed zapisem, bez duplikatów przy ponownym imporcie.
 - **Kopie zapasowe**: codzienna kopia bazy do osobnego katalogu z rotacją (domyślnie 30 dni) + eksport transakcji do CSV.
@@ -64,7 +64,7 @@ Struktura:
 - `src/lib/portfolio.ts` – obliczenia pozycji i podsumowania (czyste funkcje, testowane),
 - `src/lib/bonds.ts` – wycena obligacji skarbowych,
 - `src/lib/xtb.ts` – parser eksportu XTB,
-- `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania stooq,
+- `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania Yahoo,
 - `src/lib/db.ts` – SQLite i migracje schematu (dopisuj nowe na końcu listy),
 - `src/app` – ekrany (Next.js App Router, akcje serwera w `actions.ts`).
 
