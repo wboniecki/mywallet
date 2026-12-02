@@ -15,5 +15,8 @@ export async function middleware(req: NextRequest) {
 export const config = {
   // runtime Node: zmienne środowiskowe (APP_PASSWORD) czytane przy uruchomieniu, nie przy budowaniu
   runtime: "nodejs",
-  matcher: ["/((?!_next/static|_next/image).*)"],
+  // Żądania akcji serwera (formularze) omijają middleware: w runtime Node middleware z await
+  // potrafiło zgubić treść żądania (puste pola formularza przy pierwszym wysłaniu).
+  // Akcje same sprawdzają sesję (requireAuth w app/actions.ts).
+  matcher: [{ source: "/((?!_next/static|_next/image).*)", missing: [{ type: "header", key: "next-action" }] }],
 };
