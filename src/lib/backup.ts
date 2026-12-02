@@ -6,10 +6,10 @@ export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(process.cwd(), "ba
 const KEEP = Math.max(1, Number(process.env.BACKUP_KEEP || 30));
 
 /** Spójna kopia bazy (API backup SQLite działa także w trakcie zapisu). Zwraca ścieżkę pliku. */
-export async function backupNow(): Promise<string> {
+export async function backupNow(label?: string): Promise<string> {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
-  const file = path.join(BACKUP_DIR, `mywallet-${stamp}.db`);
+  const file = path.join(BACKUP_DIR, `mywallet-${stamp}${label ? `-${label}` : ""}.db`);
   await getDb().backup(file);
   prune();
   return file;

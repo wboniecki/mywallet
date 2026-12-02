@@ -1,7 +1,7 @@
 import { getDb } from "./db";
-import { Instrument, InstrumentKind, PortfolioInput, Tx, TxType } from "./portfolio";
+import { Account, Instrument, InstrumentKind, PortfolioInput, Tx, TxType } from "./portfolio";
 
-export type AccountRow = { id: number; name: string; broker: string | null; kind: string };
+export type AccountRow = { id: number; name: string; broker: string | null; kind: string; currency: string; track_cash: number };
 export type InstrumentRow = {
   id: number;
   symbol: string;
@@ -15,7 +15,7 @@ export type InstrumentRow = {
 export type TxRow = {
   id: number;
   account_id: number;
-  instrument_id: number;
+  instrument_id: number | null;
   type: TxType;
   trade_date: string;
   quantity: number;
@@ -29,6 +29,7 @@ export type TxRow = {
   note: string | null;
   source: string;
   external_id: string | null;
+  cash: number | null;
 };
 
 export function today(): string {
@@ -39,7 +40,7 @@ export function today(): string {
 }
 
 export function listAccounts(): AccountRow[] {
-  return getDb().prepare("SELECT id, name, broker, kind FROM accounts ORDER BY name").all() as AccountRow[];
+  return getDb().prepare("SELECT id, name, broker, kind, currency, track_cash FROM accounts ORDER BY name").all() as AccountRow[];
 }
 
 export function listInstruments(): InstrumentRow[] {
@@ -84,7 +85,12 @@ export function toTx(r: TxRow): Tx {
     tax: r.tax,
     currency: r.currency,
     fxRate: r.fx_rate,
+    cash: r.cash,
   };
+}
+
+export function toAccount(r: AccountRow): Account {
+  return { id: r.id, name: r.name, currency: r.currency, trackCash: Boolean(r.track_cash) };
 }
 
 export function latestPrices(): Map<number, { close: number; date: string }> {
@@ -133,12 +139,13 @@ export function loadPortfolioInput(): PortfolioInput {
     fxNow: new Map([...fx].map(([c, v]) => [c, v.rate])),
     bondRates: bondRates(),
     asOf: today(),
+    accounts: listAccounts().map(toAccount),
   };
 }
 
 export function currenciesInUse(): string[] {
   const rows = getDb()
-    .prepare("SELECT DISTINCT currency FROM instruments UNION SELECT DISTINCT currency FROM transactions")
+    .prepare("SELECT DISTINCT currency FROM instruments UNION SELECT DISTINCT currency FROM transactions UNION SELECT DISTINCT currency FROM accounts")
     .all() as { currency: string }[];
   return rows.map((r) => r.currency).filter((c) => c !== "PLN");
 }

@@ -42,7 +42,17 @@ export function tone(n: number | null | undefined): string {
   return n > 0 ? "pos" : "neg";
 }
 
-export const TX_LABEL: Record<string, string> = { BUY: "Kupno", SELL: "Sprzedaż", DIVIDEND: "Dywidenda / odsetki" };
+export const TX_LABEL: Record<string, string> = {
+  BUY: "Kupno",
+  SELL: "Sprzedaż",
+  DIVIDEND: "Dywidenda / odsetki",
+  DEPOSIT: "Wpłata",
+  WITHDRAWAL: "Wypłata",
+  INTEREST: "Odsetki od gotówki",
+  FEE: "Opłata",
+  TAX: "Podatek",
+  OTHER: "Inna operacja",
+};
 export const KIND_LABEL: Record<string, string> = { STOCK: "Akcja", ETF: "ETF", BOND: "Obligacja" };
 export const ACCOUNT_KIND_LABEL: Record<string, string> = {
   ZWYKLE: "Zwykłe",

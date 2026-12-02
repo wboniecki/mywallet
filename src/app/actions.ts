@@ -11,8 +11,9 @@ import { CURRENCIES, parseNumber } from "@/lib/format";
 import { refreshMarketData } from "@/lib/jobs";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
-import { today } from "@/lib/repo";
-import { ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
+import { cashEffect, computeCash, isCashType } from "@/lib/portfolio";
+import { listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
+import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
 
@@ -45,11 +46,15 @@ export async function logout() {
 
 // ---------- konta ----------
 
-function ensureAccount(name: string): number {
+function ensureAccount(name: string, opts?: { currency: string; trackCash: boolean; broker?: string }): number {
   const db = getDb();
   const row = db.prepare("SELECT id FROM accounts WHERE name = ?").get(name) as { id: number } | undefined;
   if (row) return row.id;
-  return Number(db.prepare("INSERT INTO accounts(name) VALUES(?)").run(name).lastInsertRowid);
+  return Number(
+    db
+      .prepare("INSERT INTO accounts(name, broker, currency, track_cash) VALUES(?, ?, ?, ?)")
+      .run(name, opts?.broker ?? null, opts?.currency ?? "PLN", opts?.trackCash ? 1 : 0).lastInsertRowid,
+  );
 }
 
 export async function saveAccount(_: FormState, fd: FormData): Promise<FormState> {
@@ -57,11 +62,15 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
   const name = str(fd, "name");
   const broker = str(fd, "broker") || null;
   const kind = str(fd, "kind") || "ZWYKLE";
+  const currency = str(fd, "currency") || "PLN";
+  const trackCash = fd.get("track_cash") ? 1 : 0;
   if (!name) return { error: "Podaj nazwę konta." };
+  if (!CURRENCIES.includes(currency)) return { error: "Nieobsługiwana waluta." };
   const db = getDb();
   try {
-    if (id) db.prepare("UPDATE accounts SET name = ?, broker = ?, kind = ? WHERE id = ?").run(name, broker, kind, id);
-    else db.prepare("INSERT INTO accounts(name, broker, kind) VALUES(?, ?, ?)").run(name, broker, kind);
+    if (id)
+      db.prepare("UPDATE accounts SET name = ?, broker = ?, kind = ?, currency = ?, track_cash = ? WHERE id = ?").run(name, broker, kind, currency, trackCash, id);
+    else db.prepare("INSERT INTO accounts(name, broker, kind, currency, track_cash) VALUES(?, ?, ?, ?, ?)").run(name, broker, kind, currency, trackCash);
   } catch {
     return { error: "Konto o tej nazwie już istnieje." };
   }
@@ -232,6 +241,34 @@ export async function deleteTransaction(fd: FormData) {
   redirect("/transakcje");
 }
 
+export async function saveCashOperation(_: FormState, fd: FormData): Promise<FormState> {
+  const db = getDb();
+  const id = Number(str(fd, "id")) || null;
+  const accountId = Number(str(fd, "account_id"));
+  const type = str(fd, "type");
+  const date = str(fd, "trade_date");
+  const amount = parseNumber(fd.get("amount"));
+  const account = db.prepare("SELECT id, currency FROM accounts WHERE id = ?").get(accountId) as { id: number; currency: string } | undefined;
+  if (!account) return { error: "Wybierz konto." };
+  if (!isCashType(type)) return { error: "Wybierz rodzaj operacji." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Podaj datę." };
+  if (amount === null || Number.isNaN(amount) || amount === 0) return { error: "Podaj kwotę." };
+  if (type !== "OTHER" && amount < 0) return { error: "Podaj kwotę bez minusa, kierunek wynika z rodzaju operacji." };
+  const note = str(fd, "note") || null;
+  const cash = cashEffect({ type, amount, quantity: 0, price: 0, fee: 0, tax: 0 } as Parameters<typeof cashEffect>[0]);
+  if (id) {
+    db.prepare("UPDATE transactions SET account_id=?, type=?, trade_date=?, amount=?, cash=?, currency=?, note=? WHERE id=? AND instrument_id IS NULL").run(
+      accountId, type, date, amount, cash, account.currency, note, id,
+    );
+  } else {
+    db.prepare(
+      "INSERT INTO transactions(account_id, instrument_id, type, trade_date, amount, cash, currency, note) VALUES(?, NULL, ?, ?, ?, ?, ?, ?)",
+    ).run(accountId, type, date, amount, cash, account.currency, note);
+  }
+  revalidateAll();
+  return { ok: id ? "Zapisano zmiany." : "Dodano operację." };
+}
+
 // ---------- dane ----------
 
 export async function refreshNow(): Promise<FormState> {
@@ -239,6 +276,43 @@ export async function refreshNow(): Promise<FormState> {
   revalidateAll();
   const msg = `Zaktualizowano notowania: ${r.quotes}, uzupełnione kursy walut transakcji: ${r.fxFilled}.`;
   return r.errors.length ? { error: `${msg} Problemy: ${r.errors.join("; ")}` } : { ok: msg };
+}
+
+/** Usuwa operacje z importu XTB z wybranego konta (instrumenty, kursy i ręczne wpisy zostają). */
+export async function deleteImported(_: FormState, fd: FormData): Promise<FormState> {
+  const accountId = Number(str(fd, "account_id"));
+  const db = getDb();
+  const acc = db.prepare("SELECT name FROM accounts WHERE id = ?").get(accountId) as { name: string } | undefined;
+  if (!acc) return { error: "Wybierz konto." };
+  if (str(fd, "confirm").toUpperCase() !== acc.name.toUpperCase()) return { error: `Wpisz nazwę konta „${acc.name}”, żeby potwierdzić.` };
+  let file: string;
+  try {
+    file = await backupNow("przed-usunieciem-importu");
+  } catch (e) {
+    return { error: `Nie udało się zrobić kopii, nic nie usunięto: ${(e as Error).message}` };
+  }
+  const r = db.prepare("DELETE FROM transactions WHERE account_id = ? AND source = 'xtb'").run(accountId);
+  revalidateAll();
+  return { ok: `Usunięto ${r.changes} operacji z importu z konta „${acc.name}”. Kopia przed zmianą: ${file.split("/").pop()}.` };
+}
+
+/** Czyści całą bazę (tylko gdy ALLOW_DB_RESET=true, np. w kontenerze testowym). */
+export async function resetDatabase(_: FormState, fd: FormData): Promise<FormState> {
+  if (process.env.ALLOW_DB_RESET !== "true") return { error: "Czyszczenie bazy jest wyłączone (ALLOW_DB_RESET)." };
+  if (str(fd, "confirm").toUpperCase() !== "WYCZYŚĆ") return { error: "Wpisz WYCZYŚĆ, żeby potwierdzić." };
+  let file: string;
+  try {
+    file = await backupNow("przed-czyszczeniem");
+  } catch (e) {
+    return { error: `Nie udało się zrobić kopii, nic nie usunięto: ${(e as Error).message}` };
+  }
+  const db = getDb();
+  db.transaction(() => {
+    for (const t of ["transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
+    db.prepare("DELETE FROM settings").run();
+  })();
+  revalidateAll();
+  return { ok: `Baza wyczyszczona. Kopia przed zmianą: ${file.split("/").pop()}.` };
 }
 
 export async function backupAction(): Promise<FormState> {
@@ -253,58 +327,107 @@ export async function backupAction(): Promise<FormState> {
 
 // ---------- import XTB ----------
 
-export type ImportPreview = FormState & {
-  items?: (ImportItem & { duplicate: boolean; newInstrument: boolean })[];
-  skipped?: Skipped[];
-  account?: string;
-  imported?: number;
-  files?: { name: string; currency: string; items: number; mismatches: { symbol: string; imported: number; xtb: number }[] | null }[];
-  manualOnAccount?: { symbol: string; count: number }[];
+export type ImportFileSummary = {
+  name: string;
+  account: string;
+  currency: string;
+  items: number;
+  mismatches: { symbol: string; imported: number; xtb: number }[] | null;
+  /** saldo gotówki wg wiersza Total w pliku i suma operacji odczytanych z pliku */
+  cashXtb: number | null;
+  cashFile: number;
+  /** saldo konta w aplikacji po imporcie (istniejące operacje + nowe) */
+  cashAfter: number;
+  /** raport obejmuje całą historię rachunku (wtedy saldo po imporcie powinno równać się saldu XTB) */
+  fullHistory: boolean;
 };
+
+export type ImportPreview = FormState & {
+  items?: (ImportItem & { account: string; duplicate: boolean; newInstrument: boolean })[];
+  skipped?: Skipped[];
+  prefix?: string;
+  imported?: number;
+  files?: ImportFileSummary[];
+  manualOnAccount?: { account: string; symbol: string; count: number }[];
+};
+
+function accountCurrencyConflict(name: string, currency: string): string | null {
+  const row = getDb().prepare("SELECT currency FROM accounts WHERE name = ?").get(name) as { currency: string } | undefined;
+  return row && row.currency !== currency ? `Konto „${name}” ma walutę ${row.currency}, a plik jest z rachunku ${currency}.` : null;
+}
 
 export async function previewXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
   const files = fd.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
-  const account = str(fd, "account");
+  const prefix = str(fd, "account");
   const forced = str(fd, "currency"); // "auto" albo konkretna waluta
   if (!files.length) return { error: "Wybierz plik(i) z eksportu XTB (.xlsx)." };
-  if (!account) return { error: "Podaj konto, do którego trafią transakcje." };
+  if (!prefix) return { error: "Podaj nazwę konta (np. XTB)." };
   const db = getDb();
   const dup = db.prepare("SELECT 1 FROM transactions WHERE external_id = ?");
-  const known = db.prepare("SELECT 1 FROM instruments WHERE symbol = ?");
+  const known = db.prepare("SELECT quote_symbol FROM instruments WHERE symbol = ?");
+  const accounts = listAccounts();
+  const txs = listTransactions().map(toTx);
+  const fxNow = new Map(
+    (db.prepare("SELECT currency, rate FROM fx_rates f WHERE date = (SELECT MAX(date) FROM fx_rates g WHERE g.currency = f.currency)").all() as {
+      currency: string;
+      rate: number;
+    }[]).map((r) => [r.currency, r.rate]),
+  );
   const all: NonNullable<ImportPreview["items"]> = [];
   const skipped: Skipped[] = [];
-  const summary: NonNullable<ImportPreview["files"]> = [];
+  const summary: ImportFileSummary[] = [];
   for (const file of files) {
     try {
       const x = await readXtbFile(file.name, await file.arrayBuffer());
       const currency = forced && forced !== "auto" ? forced : x.accountCurrency ?? "PLN";
+      const account = prefix.toUpperCase().endsWith(`_${currency}`) ? prefix : `${prefix}_${currency}`;
+      const conflict = accountCurrencyConflict(account, currency);
+      if (conflict) return { error: conflict };
       const { items, skipped: sk } = mapCashOperations(x.rows, currency, x.openLots);
+      const marked = items.map((i) => {
+        // zapisany instrument zostaje bez zmian: pokazujemy jego symbol notowań, nie ten z pliku
+        const inst = i.symbol ? (known.get(i.symbol) as { quote_symbol: string | null } | undefined) : undefined;
+        return {
+          ...i,
+          account,
+          quoteSymbol: inst ? inst.quote_symbol ?? "" : i.quoteSymbol,
+          duplicate: Boolean(dup.get(i.externalId)),
+          newInstrument: Boolean(i.symbol) && !inst,
+        };
+      });
+      const acc = accounts.find((a) => a.name === account);
+      const before = acc ? computeCash(txs, [{ ...toAccount(acc), trackCash: true }], fxNow)[0].balance : 0;
       summary.push({
         name: file.name,
+        account,
         currency,
         items: items.length,
         mismatches: x.openPositions ? reconcile(items, x.openPositions) : null,
+        cashXtb: x.cashTotal,
+        cashFile: cashSum(items),
+        cashAfter: Math.round((before + cashSum(marked.filter((i) => !i.duplicate))) * 100) / 100,
+        fullHistory: Boolean(x.dateFrom && x.dateFrom <= "2010-01-01"),
       });
-      all.push(...items.map((i) => ({ ...i, duplicate: Boolean(dup.get(i.externalId)), newInstrument: !known.get(i.symbol) })));
+      all.push(...marked);
       skipped.push(...sk);
     } catch (e) {
       return { error: `Nie udało się odczytać pliku ${file.name}: ${(e as Error).message}` };
     }
   }
   all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const names = [...new Set(summary.map((f) => f.account))];
   const manualOnAccount = db
     .prepare(
-      `SELECT i.symbol, COUNT(*) AS count FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
-       WHERE a.name = ? AND t.source = 'manual' GROUP BY i.symbol ORDER BY i.symbol`,
+      `SELECT a.name AS account, i.symbol, COUNT(*) AS count FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
+       WHERE a.name IN (${names.map(() => "?").join(",")}) AND t.source = 'manual' GROUP BY a.name, i.symbol ORDER BY a.name, i.symbol`,
     )
-    .all(account) as { symbol: string; count: number }[];
-  return { account, items: all, skipped, files: summary, manualOnAccount };
+    .all(...names) as { account: string; symbol: string; count: number }[];
+  return { prefix, items: all, skipped, files: summary, manualOnAccount };
 }
 
 export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportPreview> {
-  const account = str(fd, "account");
   const raw = str(fd, "payload");
-  let items: ImportItem[];
+  let items: (ImportItem & { account: string })[];
   try {
     items = JSON.parse(raw);
     if (!Array.isArray(items)) throw new Error("payload nie jest listą");
@@ -312,22 +435,36 @@ export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportP
     console.error(`[import] niepoprawne dane importu (${raw.length} znaków):`, e);
     return { error: `Nie udało się odczytać danych podglądu (${raw.length} znaków). Pokaż podgląd jeszcze raz i spróbuj ponownie.` };
   }
-  if (!account) return { error: "Podaj konto w aplikacji." };
+  if (items.some((i) => !i.account)) return { error: "Brak konta przy operacjach. Pokaż podgląd jeszcze raz." };
+  for (const name of new Set(items.map((i) => i.account))) {
+    const conflict = accountCurrencyConflict(name, items.find((i) => i.account === name)!.currency);
+    if (conflict) return { error: conflict };
+  }
   const db = getDb();
-  const accountId = ensureAccount(account);
-  let imported = 0;
+  const perAccount = new Map<string, number>();
   db.transaction(() => {
     const findInst = db.prepare("SELECT id FROM instruments WHERE symbol = ?");
     const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol) VALUES(?, ?, ?, ?, ?)");
     const addTx = db.prepare(
-      `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, note, source, external_id)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,'xtb',?)`,
+      `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, note, source, external_id, cash)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,'xtb',?,?)`,
     );
+    const accIds = new Map<string, number>();
     for (const i of items) {
-      let inst = (findInst.get(i.symbol) as { id: number } | undefined)?.id;
-      if (!inst) inst = Number(addInst.run(i.symbol, i.name ?? null, i.kind ?? "STOCK", i.instrumentCurrency, i.quoteSymbol).lastInsertRowid);
-      const r = addTx.run(accountId, inst, i.type, i.date, i.quantity, i.price, i.fee, i.amount, i.tax, i.currency, i.note, i.externalId);
-      imported += r.changes;
+      let accountId = accIds.get(i.account);
+      if (!accountId) {
+        accountId = ensureAccount(i.account, { currency: i.currency, trackCash: true, broker: "XTB" });
+        db.prepare("UPDATE accounts SET track_cash = 1 WHERE id = ?").run(accountId);
+        accIds.set(i.account, accountId);
+      }
+      let inst: number | null = null;
+      if (!isCashType(i.type)) {
+        inst = (findInst.get(i.symbol) as { id: number } | undefined)?.id ?? null;
+        // istniejący instrument (np. z poprawionym ręcznie symbolem Yahoo) zostaje bez zmian
+        if (!inst) inst = Number(addInst.run(i.symbol, i.name ?? null, i.kind ?? "STOCK", i.instrumentCurrency, i.quoteSymbol).lastInsertRowid);
+      }
+      const r = addTx.run(accountId, inst, i.type, i.date, i.quantity, i.price, i.fee, i.amount, i.tax, i.currency, i.note, i.externalId, i.cash ?? null);
+      perAccount.set(i.account, (perAccount.get(i.account) ?? 0) + r.changes);
     }
   })();
   try {
@@ -336,5 +473,7 @@ export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportP
     /* kursy uzupełni zadanie w tle */
   }
   revalidateAll();
-  return { ok: `Zaimportowano ${imported} transakcji na konto „${account}”.`, imported };
+  const imported = [...perAccount.values()].reduce((a, b) => a + b, 0);
+  const detail = [...perAccount].map(([a, n]) => `${a}: ${n}`).join(", ");
+  return { ok: `Zaimportowano ${imported} operacji (${detail}).`, imported };
 }

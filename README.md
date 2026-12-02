@@ -10,7 +10,8 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
 - **Waluty**: koszt w PLN po kursie średnim NBP z dnia roboczego poprzedzającego transakcję (jak przy PIT-38), wycena po najnowszym kursie NBP.
 - **Notowania**: codziennie z Yahoo Finance (symbole jak na finance.yahoo.com: `PKN.WA`, `NVDA`, `VWCE.DE`, `VUSA.L`; styl XTB `NVDA.US`, `PKN.PL` jest przeliczany automatycznie), z możliwością ręcznego kursu. stooq.pl od 2026 r. blokuje automatyczne pobieranie.
 - **Obligacje skarbowe** (OTS, ROR, DOR, TOS, COI, EDO, ROS, ROD): seria rozpoznawana z symbolu (np. `EDO0935`), wycena szacunkowa z oprocentowania w kolejnych okresach (kapitalizacja dla TOS/EDO/ROS/ROD, odsetki wypłacane dla COI/ROR/DOR/OTS). Wartość brutto, bez podatku i opłaty za przedterminowy wykup. Partie rozliczane FIFO.
-- **Import z XTB**: plik z xStation (Historia konta → eksport do Excela), arkusz operacji gotówkowych. Podgląd przed zapisem, bez duplikatów przy ponownym imporcie.
+- **Konta i gotówka**: konto ma walutę i może śledzić wolne środki (wpłaty, wypłaty, kupno, sprzedaż, dywidendy, odsetki, opłaty). Gotówka jest przeliczana na PLN po kursie NBP i wliczana do wartości portfela.
+- **Import z XTB**: pliki z xStation (Historia konta → eksport do Excela), po jednym na rachunek walutowy; każdy trafia na konto z walutą w nazwie (np. `XTB_USD`). Podgląd przed zapisem, sprawdzenie liczby sztuk i salda gotówki z raportem XTB. Import przyrostowy: kolejny plik dodaje tylko nowe operacje, nie zmienia zapisanych instrumentów. Przy zmianie logiki importu: *Konta → Usuń operacje z importu XTB* (po kopii bazy) i import od nowa.
 - **Kopie zapasowe**: codzienna kopia bazy do osobnego katalogu z rotacją (domyślnie 30 dni) + eksport transakcji do CSV.
 - **Logowanie** jednym hasłem.
 
@@ -34,6 +35,8 @@ Obraz budowany jest automatycznie przez GitHub Actions przy każdym wypchnięciu
 
 **Aktualizacja**: w Unraid *Check for updates → Apply update* (lub automatycznie przez Watchtower).
 
+**Kontener testowy**: dodaj drugi kontener z tego samego szablonu z innym portem (np. 3001), innymi katalogami `/data` i `/backups` oraz `ALLOW_DB_RESET=true`. Na nim możesz czyścić bazę i sprawdzać import, a kontener z prawdziwym portfelem zostaje nietknięty.
+
 **Przywracanie kopii**: zatrzymaj kontener, podmień `mywallet.db` w katalogu `/data` na wybrany plik z `/backups` (usuń też ewentualne `mywallet.db-wal` i `mywallet.db-shm`), uruchom kontener.
 
 ### Zmienne środowiskowe
@@ -46,6 +49,7 @@ Obraz budowany jest automatycznie przez GitHub Actions przy każdym wypchnięciu
 | `BACKUP_DIR` | `/backups` | Katalog kopii. |
 | `BACKUP_KEEP` | `30` | Liczba dziennych kopii. |
 | `DAILY_JOB_HOUR` | `18` | Po tej godzinie rusza dzienne odświeżenie kursów i kopia. |
+| `ALLOW_DB_RESET` | `false` | `true` pokazuje przycisk czyszczący całą bazę (tylko dla kontenera testowego). |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa. |
 | `COOKIE_SECURE` | `false` | Ustaw `true`, jeśli aplikacja stoi za HTTPS. |
 

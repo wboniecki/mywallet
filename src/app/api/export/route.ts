@@ -2,7 +2,7 @@ import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-const COLS = ["data", "rodzaj", "konto", "symbol", "ilosc", "cena", "prowizja", "kwota_dywidendy", "podatek", "waluta", "kurs_nbp", "data_kursu", "notatka", "zrodlo"];
+const COLS = ["data", "rodzaj", "konto", "symbol", "ilosc", "cena", "prowizja", "kwota_dywidendy", "podatek", "waluta", "kurs_nbp", "data_kursu", "notatka", "zrodlo", "gotowka"];
 
 function cell(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -14,8 +14,8 @@ function cell(v: unknown): string {
 export function GET() {
   const rows = getDb()
     .prepare(
-      `SELECT t.trade_date, t.type, a.name, i.symbol, t.quantity, t.price, t.fee, t.amount, t.tax, t.currency, t.fx_rate, t.fx_date, t.note, t.source
-       FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
+      `SELECT t.trade_date, t.type, a.name, i.symbol, t.quantity, t.price, t.fee, t.amount, t.tax, t.currency, t.fx_rate, t.fx_date, t.note, t.source, t.cash
+       FROM transactions t JOIN accounts a ON a.id = t.account_id LEFT JOIN instruments i ON i.id = t.instrument_id
        ORDER BY t.trade_date, t.id`,
     )
     .raw()

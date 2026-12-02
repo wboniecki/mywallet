@@ -2,6 +2,7 @@
 // Każdy rachunek walutowy (PLN, USD, EUR) to osobny plik z arkuszami:
 // "Cash Operations" (Type, Instrument, Ticker, Category, Time, Amount, ID, Comment, Product, Position ID),
 // "Open Positions" (do sprawdzenia zgodności) i "Closed Positions".
+import type { CashType } from "./portfolio";
 import { currencyFromSymbol, toYahooSymbol } from "./symbols";
 
 export type RawRow = {
@@ -18,8 +19,9 @@ export type RawRow = {
 
 export type ImportItem = {
   externalId: string;
-  type: "BUY" | "SELL" | "DIVIDEND";
+  type: "BUY" | "SELL" | "DIVIDEND" | CashType;
   date: string;
+  /** pusty dla operacji gotówkowych (wpłaty, odsetki, opłaty) */
   symbol: string;
   name: string | null;
   kind: "STOCK" | "ETF";
@@ -32,6 +34,8 @@ export type ImportItem = {
   tax: number;
   currency: string;
   note: string;
+  /** wpływ na gotówkę rachunku w jego walucie, ze znakiem (dokładnie jak w XTB) */
+  cash: number;
   positionId?: string;
 };
 
@@ -41,7 +45,16 @@ export type OpenPosition = { symbol: string; quantity: number };
 /** Pojedyncza otwarta pozycja (lot) z arkusza Open Positions: wolumen i cena otwarcia po ewentualnym splicie. */
 export type OpenLot = { positionId: string; symbol: string; quantity: number; openPrice: number };
 
-export type XtbFile = { rows: RawRow[]; accountCurrency: string | null; openPositions: OpenPosition[] | null; openLots: OpenLot[] };
+export type XtbFile = {
+  rows: RawRow[];
+  accountCurrency: string | null;
+  openPositions: OpenPosition[] | null;
+  openLots: OpenLot[];
+  /** wiersz "Total" z arkusza Cash Operations: suma operacji w zakresie dat raportu */
+  cashTotal: number | null;
+  /** początek zakresu dat raportu */
+  dateFrom: string | null;
+};
 
 export function instrumentFromXtbSymbol(symbol: string): { symbol: string; quoteSymbol: string; currency: string } {
   const s = symbol.trim().toUpperCase().replace(/_\d+$/, "");
@@ -71,17 +84,20 @@ function warsawDate(d: Date | null): string {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-type Kind = "BUY" | "SELL" | "DIVIDEND" | "TAX" | "FEE" | "IGNORE";
+type Kind = "BUY" | "SELL" | "DIVIDEND" | "TAX" | "FEE" | "INTEREST" | "INTEREST_TAX" | "DEPOSIT" | "WITHDRAWAL" | "TRANSFER" | "OTHER";
 
 function classify(type: string): Kind {
   const t = type.toLowerCase();
-  if (/interest|odsetk/.test(t)) return "IGNORE"; // odsetki od wolnych środków i podatek od nich
+  if (/interest|odsetk/.test(t)) return /tax|podatek/.test(t) ? "INTEREST_TAX" : "INTEREST"; // odsetki od wolnych środków
   if (/withholding|podatek|\btax\b/.test(t)) return "TAX";
   if (/divid/.test(t)) return "DIVIDEND";
   if (/sec fee|fee|opłata|prowizja|commission/.test(t)) return "FEE";
   if (/purchase|zakup|kupno/.test(t)) return "BUY";
   if (/\bsell\b|sale|sprzeda/.test(t)) return "SELL";
-  return "IGNORE";
+  if (/deposit|wpłata|wplata/.test(t)) return "DEPOSIT";
+  if (/withdraw|wypłata|wyplata/.test(t)) return "WITHDRAWAL";
+  if (/transfer|przelew|przeksięgow/.test(t)) return "TRANSFER";
+  return "OTHER"; // np. wynik zamkniętej pozycji CFD, korekty
 }
 
 function kindFromCategory(category: string): "STOCK" | "ETF" | null {
@@ -91,7 +107,6 @@ function kindFromCategory(category: string): "STOCK" | "ETF" | null {
   return null; // CFD, krypto itp.
 }
 
-const IGNORE_REASON = "operacja gotówkowa bez wpływu na pozycje (wpłata, przewalutowanie, odsetki od wolnych środków)";
 
 export function mapCashOperations(
   rows: RawRow[],
@@ -111,8 +126,35 @@ export function mapCashOperations(
       skip("brak daty");
       continue;
     }
-    if (kind === "IGNORE") {
-      skip(IGNORE_REASON);
+    const cashItem = (type: CashType, note?: string) =>
+      items.push({
+        externalId: `xtb:${r.id}`,
+        type,
+        date,
+        symbol: "",
+        name: null,
+        kind: "STOCK",
+        quoteSymbol: "",
+        instrumentCurrency: "",
+        quantity: 0,
+        price: 0,
+        fee: 0,
+        amount: type === "OTHER" ? round2(r.amount) : round2(Math.abs(r.amount)),
+        tax: 0,
+        currency: accountCurrency,
+        note: note ?? `XTB: ${[r.type, r.symbol, r.comment].filter(Boolean).join(" | ")}`,
+        cash: round2(r.amount),
+      });
+    if (kind === "DEPOSIT" || kind === "WITHDRAWAL" || kind === "INTEREST" || kind === "OTHER") {
+      cashItem(kind);
+      continue;
+    }
+    if (kind === "INTEREST_TAX") {
+      cashItem("TAX");
+      continue;
+    }
+    if (kind === "TRANSFER") {
+      cashItem(r.amount >= 0 ? "DEPOSIT" : "WITHDRAWAL");
       continue;
     }
     if (kind === "TAX") {
@@ -124,12 +166,13 @@ export function mapCashOperations(
       continue;
     }
     if (!r.symbol) {
-      skip("brak symbolu instrumentu");
+      cashItem("OTHER");
       continue;
     }
     const instKind = kindFromCategory(r.category);
     if (!instKind) {
-      skip(`instrument typu ${r.category} (CFD, kryptowaluty) nie jest śledzony`);
+      // CFD, kryptowaluty: pozycji nie śledzimy, ale wynik wpływa na gotówkę
+      cashItem("OTHER", `XTB: ${r.type} ${r.symbol} (${r.category}) | ${r.comment}`);
       continue;
     }
     const inst = instrumentFromXtbSymbol(r.symbol);
@@ -147,7 +190,7 @@ export function mapCashOperations(
     };
 
     if (kind === "DIVIDEND") {
-      items.push({ ...base, type: "DIVIDEND", quantity: 0, price: 0, fee: 0, amount: round2(Math.abs(r.amount)), tax: 0 });
+      items.push({ ...base, type: "DIVIDEND", quantity: 0, price: 0, fee: 0, amount: round2(Math.abs(r.amount)), tax: 0, cash: round2(r.amount) });
       continue;
     }
 
@@ -172,7 +215,7 @@ export function mapCashOperations(
       // przewalutowanie przy zakupie: cena efektywna w walucie rachunku
       price = total / trade.quantity;
     }
-    items.push({ ...base, instrumentCurrency, type: kind, quantity: trade.quantity, price, fee, amount: null, tax: 0 });
+    items.push({ ...base, instrumentCurrency, type: kind, quantity: trade.quantity, price, fee, amount: null, tax: 0, cash: round2(r.amount) });
   }
 
   // podatek u źródła dopinamy do dywidendy z tego samego dnia i symbolu
@@ -182,9 +225,10 @@ export function mapCashOperations(
     const div = items.find((i) => i.type === "DIVIDEND" && i.date === date && (!sym || i.symbol === sym));
     if (div) {
       div.tax = round2(div.tax + Math.abs(t.amount));
+      div.cash = round2(div.cash + t.amount);
       div.note += ` | podatek: ${t.comment}`;
     } else {
-      skipped.push({ id: t.id, type: t.type, date, symbol: t.symbol, amount: t.amount, reason: "podatek bez pasującej dywidendy" });
+      items.push(cashOnly(t, "TAX", accountCurrency, date));
     }
   }
 
@@ -199,9 +243,10 @@ export function mapCashOperations(
       items.find((i) => i.type !== "DIVIDEND" && i.date === date && i.symbol === sym);
     if (tx) {
       tx.fee = round2(tx.fee + Math.abs(f.amount));
+      tx.cash = round2(tx.cash + f.amount);
       tx.note += ` | ${f.comment}`;
     } else {
-      skipped.push({ id: f.id, type: f.type, date, symbol: f.symbol, amount: f.amount, reason: "opłata bez pasującej transakcji" });
+      items.push(cashOnly(f, "FEE", accountCurrency, date));
     }
   }
 
@@ -209,6 +254,32 @@ export function mapCashOperations(
 
   items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return { items, skipped };
+}
+
+function cashOnly(r: RawRow, type: CashType, currency: string, date: string): ImportItem {
+  return {
+    externalId: `xtb:${r.id}`,
+    type,
+    date,
+    symbol: "",
+    name: null,
+    kind: "STOCK",
+    quoteSymbol: "",
+    instrumentCurrency: "",
+    quantity: 0,
+    price: 0,
+    fee: 0,
+    amount: round2(Math.abs(r.amount)),
+    tax: 0,
+    currency,
+    note: `XTB: ${[r.type, r.symbol, r.comment].filter(Boolean).join(" | ")}`,
+    cash: round2(r.amount),
+  };
+}
+
+/** Suma wpływów na gotówkę z importowanych operacji. */
+export function cashSum(items: Pick<ImportItem, "cash">[]): number {
+  return round2(items.reduce((s, i) => s + i.cash, 0));
 }
 
 function daysApart(a: string, b: string): number {
@@ -340,6 +411,26 @@ export function tableToRows(table: unknown[][]): RawRow[] {
   return rows;
 }
 
+/** Wiersz "Total" (suma kwot) i początek zakresu dat z arkusza Cash Operations. */
+export function readCashSummary(table: unknown[][]): { total: number | null; dateFrom: string | null } {
+  const h = findHeader(table, ["type", "time", "amount"]);
+  let total: number | null = null;
+  let dateFrom: string | null = null;
+  for (let i = 0; i < table.length; i++) {
+    const cells = (table[i] ?? []).map((c) => cellText(c).trim());
+    if (h && i < h.idx && /^date from/i.test(cells[0] ?? "")) {
+      const d = parseTime(table[i][1]);
+      if (d) dateFrom = d.toISOString().slice(0, 10);
+    }
+    if (h && i > h.idx && /^(total|suma)$/i.test(cells[h.cols.type!] ?? "")) {
+      const v = table[i][h.cols.amount!];
+      const n = typeof v === "number" ? v : num(cellText(v));
+      if (Number.isFinite(n)) total = round2(n);
+    }
+  }
+  return { total, dateFrom };
+}
+
 /** Arkusz "Open Positions": wiersze podsumowania instrumentu (bez typu BUY/SELL) z łącznym wolumenem i walutą rachunku. */
 export function readOpenPositions(table: unknown[][]): { positions: OpenPosition[]; lots: OpenLot[]; currency: string | null } {
   let currency: string | null = null;
@@ -415,6 +506,8 @@ export async function readXtbFile(name: string, data: ArrayBuffer): Promise<XtbF
       accountCurrency: currencyFromFileName(name),
       openPositions: null,
       openLots: [],
+      cashTotal: null,
+      dateFrom: null,
     };
   }
   const ExcelJS = (await import("exceljs")).default;
@@ -446,7 +539,10 @@ export async function readXtbFile(name: string, data: ArrayBuffer): Promise<XtbF
   let lastErr: unknown = null;
   for (const ws of ordered) {
     try {
-      return { rows: tableToRows(toTable(ws)), accountCurrency, openPositions, openLots };
+      const table = toTable(ws);
+      const rows = tableToRows(table);
+      const { total, dateFrom } = readCashSummary(table);
+      return { rows, accountCurrency, openPositions, openLots, cashTotal: total, dateFrom };
     } catch (e) {
       lastErr = e;
     }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TX_LABEL, money, price, qty } from "@/lib/format";
-import { listAccounts, listInstruments, listTransactions } from "@/lib/repo";
+import { cashEffect } from "@/lib/portfolio";
+import { listAccounts, listInstruments, listTransactions, toTx } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,8 @@ export default function TransactionsPage() {
             </thead>
             <tbody>
               {txs.map((t) => {
-                const total = t.type === "DIVIDEND" ? (t.amount ?? 0) - t.tax : t.quantity * t.price + (t.type === "BUY" ? t.fee : -t.fee);
+                const trade = t.instrument_id !== null;
+                const total = trade && t.type !== "DIVIDEND" ? t.quantity * t.price + (t.type === "BUY" ? t.fee : -t.fee) : cashEffect(toTx(t));
                 return (
                   <tr key={t.id}>
                     <td className="num">{t.trade_date}</td>
@@ -50,14 +52,14 @@ export default function TransactionsPage() {
                       {TX_LABEL[t.type]}
                       {t.source !== "manual" && <span className="chip">{t.source}</span>}
                     </td>
-                    <td className="sym">{inst.get(t.instrument_id)?.symbol}</td>
+                    <td className="sym">{t.instrument_id !== null ? inst.get(t.instrument_id)?.symbol : <span className="muted">gotówka</span>}</td>
                     <td className="muted">{acc.get(t.account_id)}</td>
                     <td className="n">{t.quantity ? qty(t.quantity) : ""}</td>
-                    <td className="n">{t.type === "DIVIDEND" ? "" : price(t.price)}</td>
+                    <td className="n">{trade && t.type !== "DIVIDEND" ? price(t.price) : ""}</td>
                     <td className="n">{t.type === "DIVIDEND" ? (t.tax ? money(t.tax, t.currency) : "") : t.fee ? money(t.fee, t.currency) : ""}</td>
                     <td className="n">{money(total, t.currency)}</td>
                     <td className="n muted">
-                      {t.currency === "PLN" ? "" : t.fx_rate ? price(t.fx_rate) : <span className="chip warn">brak</span>}
+                      {t.currency === "PLN" || !trade ? "" : t.fx_rate ? price(t.fx_rate) : <span className="chip warn">brak</span>}
                     </td>
                     <td>
                       <Link href={`/transakcje/${t.id}`}>Edytuj</Link>

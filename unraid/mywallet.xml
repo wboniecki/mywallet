@@ -16,5 +16,6 @@
   <Config Name="Sekret sesji" Target="SESSION_SECRET" Default="" Mode="" Description="Losowy ciąg, np. wynik: openssl rand -hex 32" Type="Variable" Display="always" Required="true" Mask="true"></Config>
   <Config Name="Liczba kopii" Target="BACKUP_KEEP" Default="30" Mode="" Description="Ile dziennych kopii trzymać" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
   <Config Name="Godzina zadań dziennych" Target="DAILY_JOB_HOUR" Default="18" Mode="" Description="Po tej godzinie aplikacja odświeża kursy i robi kopię" Type="Variable" Display="advanced" Required="false" Mask="false">18</Config>
+  <Config Name="Czyszczenie bazy (tylko kontener testowy)" Target="ALLOW_DB_RESET" Default="false" Mode="" Description="true pokazuje w Kursy i kopie przycisk czyszczący całą bazę. Na kontenerze z prawdziwym portfelem zostaw false." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Strefa czasowa" Target="TZ" Default="Europe/Warsaw" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Warsaw</Config>
 </Container>

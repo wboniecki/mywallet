@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
-import { computePositions, summarize } from "@/lib/portfolio";
+import { computeCash, computePositions, summarize } from "@/lib/portfolio";
 import { latestFx, listAccounts, listInstruments, loadPortfolioInput } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,10 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const accName = new Map(accounts.map((a) => [a.id, a.name]));
   const input = loadPortfolioInput();
   const all = computePositions(input).filter((p) => accountFilter === null || p.accountId === accountFilter);
-  const summary = summarize(all);
+  const cash = computeCash(input.transactions, input.accounts ?? [], input.fxNow).filter(
+    (c) => (accountFilter === null || c.accountId === accountFilter) && (Math.abs(c.balance) >= 0.005 || accountFilter !== null),
+  );
+  const summary = summarize(all, cash);
   const open = all.filter((p) => p.quantity > 0).sort((a, b) => (b.valuePln ?? b.costPln) - (a.valuePln ?? a.costPln));
   const closed = all.filter((p) => p.quantity === 0);
   const fx = latestFx();
@@ -70,8 +73,10 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       <section className="stats">
         <div className="stat">
           <div className="label">Wartość</div>
-          <div className="value">{money(summary.valuePln)}</div>
-          <div className="sub">koszt {money(summary.costPln)}</div>
+          <div className="value">{money(summary.totalPln)}</div>
+          <div className="sub">
+            {cash.length > 0 ? `papiery ${money(summary.valuePln)} · gotówka ${money(summary.cashPln)}` : `koszt ${money(summary.costPln)}`}
+          </div>
         </div>
         <div className="stat">
           <div className="label">Wynik niezrealizowany</div>
@@ -92,7 +97,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <div className="label">Wynik całkowity</div>
           <div className={`value ${tone(summary.totalResultPln)}`}>{signed(summary.totalResultPln)}</div>
           <div className="sub">
-            {[...byKind].map(([k, v]) => `${KIND_LABEL[k]} ${pct(summary.valuePln ? v / summary.valuePln : null).replace("+", "")}`).join(" · ")}
+            {[...byKind, ...(summary.cashPln ? ([["CASH", summary.cashPln]] as [string, number][]) : [])]
+              .map(([k, v]) => `${k === "CASH" ? "Gotówka" : KIND_LABEL[k]} ${pct(summary.totalPln ? v / summary.totalPln : null).replace("+", "")}`)
+              .join(" · ")}
           </div>
         </div>
       </section>
@@ -105,7 +112,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       )}
 
       <section className="panel scroll">
-        <h2>Otwarte pozycje</h2>
+        <h2>Otwarte pozycje{cash.length > 0 ? " i gotówka" : ""}</h2>
         <table>
           <thead>
             <tr>
@@ -125,7 +132,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <tbody>
             {open.map((p) => {
               const inst = instruments.get(p.instrumentId)!;
-              const share = summary.valuePln ? (p.valuePln ?? p.costPln) / summary.valuePln : null;
+              const share = summary.totalPln ? (p.valuePln ?? p.costPln) / summary.totalPln : null;
               return (
                 <tr key={`${p.accountId}:${p.instrumentId}`}>
                   <td>
@@ -164,12 +171,32 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
                 </tr>
               );
             })}
+            {cash.map((c) => (
+              <tr key={`cash:${c.accountId}`}>
+                <td>
+                  <Link className="sym" href="/konta">
+                    Gotówka {c.currency}
+                  </Link>
+                  {c.approx && <span className="chip warn">przybliżona</span>}
+                  {c.balance < 0 && <span className="chip warn">ujemne saldo</span>}
+                  {c.valuePln === null && <span className="chip warn">brak kursu waluty</span>}
+                  <div className="muted small">wolne środki</div>
+                </td>
+                <td className="muted">{accName.get(c.accountId)}</td>
+                <td className="n">{money(c.balance, c.currency)}</td>
+                <td colSpan={2}></td>
+                <td className="n">{money(c.valuePln)}</td>
+                <td className="n">{money(c.valuePln)}</td>
+                <td colSpan={3}></td>
+                <td className="n">{pct(summary.totalPln && c.valuePln !== null ? c.valuePln / summary.totalPln : null).replace("+", "")}</td>
+              </tr>
+            ))}
           </tbody>
           <tfoot>
             <tr>
               <td colSpan={5}>Razem</td>
-              <td className="n">{money(summary.costPln)}</td>
-              <td className="n">{money(summary.valuePln)}</td>
+              <td className="n">{money(summary.costPln + summary.cashPln)}</td>
+              <td className="n">{money(summary.totalPln)}</td>
               <td className={`n ${tone(summary.unrealizedPln)}`}>{signed(summary.unrealizedPln)}</td>
               <td colSpan={3}></td>
             </tr>

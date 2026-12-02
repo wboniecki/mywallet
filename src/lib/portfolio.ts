@@ -1,13 +1,17 @@
 // Czyste obliczenia portfela: bez bazy danych, łatwe do testowania.
 import { BondType, bondUnitValue, detectBondType } from "./bonds";
 
-export type TxType = "BUY" | "SELL" | "DIVIDEND";
+export type TradeType = "BUY" | "SELL" | "DIVIDEND";
+export type CashType = "DEPOSIT" | "WITHDRAWAL" | "INTEREST" | "FEE" | "TAX" | "OTHER";
+export type TxType = TradeType | CashType;
+export const CASH_TYPES: CashType[] = ["DEPOSIT", "WITHDRAWAL", "INTEREST", "FEE", "TAX", "OTHER"];
+export const isCashType = (t: string): t is CashType => (CASH_TYPES as string[]).includes(t);
 export type InstrumentKind = "STOCK" | "ETF" | "BOND";
 
 export type Tx = {
   id: number;
   accountId: number;
-  instrumentId: number;
+  instrumentId: number | null;
   type: TxType;
   date: string; // YYYY-MM-DD
   quantity: number;
@@ -17,6 +21,19 @@ export type Tx = {
   tax: number; // podatek pobrany (cała kwota)
   currency: string;
   fxRate: number | null; // PLN za 1 jednostkę waluty transakcji
+  /** Wpływ na gotówkę konta w walucie transakcji (ze znakiem), jeśli znany dokładnie (np. z importu XTB). */
+  cash?: number | null;
+};
+
+export type Account = { id: number; name: string; currency: string; trackCash: boolean };
+
+export type CashBalance = {
+  accountId: number;
+  currency: string;
+  balance: number; // w walucie konta
+  valuePln: number | null;
+  /** część operacji była w innej walucie niż konto i została przeliczona po bieżącym kursie */
+  approx: boolean;
 };
 
 export type Instrument = {
@@ -58,10 +75,15 @@ export type PortfolioInput = {
   fxNow: Map<string, number>; // aktualny kurs PLN za 1 jednostkę
   bondRates: Map<number, Record<number, number>>;
   asOf: string;
+  accounts?: Account[];
 };
 
 export type Summary = {
+  /** wartość papierów (bez gotówki) */
   valuePln: number;
+  cashPln: number;
+  /** papiery + gotówka */
+  totalPln: number;
   costPln: number;
   unrealizedPln: number;
   realizedPln: number;
@@ -71,6 +93,55 @@ export type Summary = {
 };
 
 const EPS = 1e-9;
+const TRADE = new Set<TxType>(["BUY", "SELL", "DIVIDEND"]);
+
+/** Wpływ transakcji na gotówkę w jej walucie: kupno zmniejsza, sprzedaż i dywidenda zwiększają. */
+export function cashEffect(tx: Tx): number {
+  if (tx.cash !== null && tx.cash !== undefined) return tx.cash;
+  switch (tx.type) {
+    case "BUY":
+      return -(tx.quantity * tx.price + tx.fee);
+    case "SELL":
+      return tx.quantity * tx.price - tx.fee;
+    case "DIVIDEND":
+      return (tx.amount ?? tx.quantity * tx.price) - tx.tax;
+    case "DEPOSIT":
+    case "INTEREST":
+      return Math.abs(tx.amount ?? 0);
+    case "WITHDRAWAL":
+    case "FEE":
+    case "TAX":
+      return -Math.abs(tx.amount ?? 0);
+    default:
+      return tx.amount ?? 0;
+  }
+}
+
+/** Saldo wolnych środków na kontach, które śledzą gotówkę. */
+export function computeCash(transactions: Tx[], accounts: Account[], fxNow: Map<string, number>): CashBalance[] {
+  const rate = (c: string) => (c === "PLN" ? 1 : fxNow.get(c));
+  const out: CashBalance[] = [];
+  for (const a of accounts) {
+    if (!a.trackCash) continue;
+    let balance = 0;
+    let approx = false;
+    for (const tx of transactions) {
+      if (tx.accountId !== a.id) continue;
+      const v = cashEffect(tx);
+      if (tx.currency === a.currency) balance += v;
+      else {
+        const from = rate(tx.currency);
+        const to = rate(a.currency);
+        if (from !== undefined && to) balance += (v * from) / to;
+        approx = true;
+      }
+    }
+    balance = Math.round(balance * 100) / 100;
+    const r = rate(a.currency);
+    out.push({ accountId: a.id, currency: a.currency, balance, valuePln: r === undefined ? null : balance * r, approx });
+  }
+  return out;
+}
 
 function fxOf(tx: Tx, fxNow: Map<string, number>): number | null {
   if (tx.currency === "PLN") return 1;
@@ -83,6 +154,7 @@ export function computePositions(input: PortfolioInput): Position[] {
   const byKey = new Map<string, Position & { mixed: boolean }>();
 
   for (const tx of txs) {
+    if (tx.instrumentId === null || !TRADE.has(tx.type)) continue;
     const inst = input.instruments.get(tx.instrumentId);
     if (!inst) continue;
     const key = `${tx.accountId}:${tx.instrumentId}`;
@@ -211,7 +283,7 @@ export function computePositions(input: PortfolioInput): Position[] {
   return out;
 }
 
-export function summarize(positions: Position[]): Summary {
+export function summarize(positions: Position[], cash: CashBalance[] = []): Summary {
   let valuePln = 0,
     costPln = 0,
     unrealizedPln = 0,
@@ -231,7 +303,11 @@ export function summarize(positions: Position[]): Summary {
       unrealizedPln += p.unrealizedPln ?? 0;
     }
   }
+  let cashPln = 0;
+  for (const c of cash) cashPln += c.valuePln ?? 0;
   return {
+    cashPln,
+    totalPln: valuePln + cashPln,
     valuePln,
     costPln,
     unrealizedPln,
