@@ -5,6 +5,7 @@ import { commitXtb, previewXtb, type ImportPreview } from "@/app/actions";
 
 const TX: Record<string, string> = { BUY: "Kupno", SELL: "Sprzedaż", DIVIDEND: "Dywidenda" };
 const f = (n: number) => n.toLocaleString("pl-PL", { maximumFractionDigits: 4 });
+const f2 = (n: number) => n.toLocaleString("pl-PL", { maximumFractionDigits: 6 });
 
 export default function ImportXtb({ accounts }: { accounts: string[] }) {
   const [preview, previewAction, loading] = useActionState<ImportPreview, FormData>(previewXtb, {});
@@ -15,8 +16,8 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
     <>
       <form action={previewAction} className="grid panel">
         <label className="span-all">
-          Plik z xStation (.xlsx lub .csv)
-          <input id="file" name="file" type="file" accept=".xlsx,.csv" required />
+          Pliki z xStation (.xlsx, po jednym na rachunek walutowy, można zaznaczyć kilka naraz)
+          <input id="file" name="file" type="file" accept=".xlsx,.csv" multiple required />
         </label>
         <label>
           Konto w aplikacji
@@ -29,7 +30,8 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
         </label>
         <label>
           Waluta rachunku XTB
-          <select id="currency" name="currency" defaultValue="PLN">
+          <select id="currency" name="currency" defaultValue="auto">
+            <option value="auto">Wykryj z pliku</option>
             {["PLN", "USD", "EUR"].map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -45,6 +47,36 @@ export default function ImportXtb({ accounts }: { accounts: string[] }) {
 
       {result.ok && <div className="note ok">{result.ok}</div>}
       {result.error && <div className="note err">{result.error}</div>}
+
+      {preview.files && !result.ok && (
+        <section className="panel">
+          <h2>Pliki i zgodność z XTB</h2>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {preview.files.map((f) => (
+              <li key={f.name}>
+                <strong>{f.name}</strong>: rachunek {f.currency}, {f.items} operacji.{" "}
+                {f.mismatches === null ? (
+                  <span className="muted">Brak arkusza otwartych pozycji, nie sprawdzono zgodności.</span>
+                ) : f.mismatches.length === 0 ? (
+                  <span className="pos">Stan po imporcie zgadza się z otwartymi pozycjami w XTB.</span>
+                ) : (
+                  <span className="neg">
+                    Różnice w liczbie sztuk:{" "}
+                    {f.mismatches.map((m) => `${m.symbol} (import ${f2(m.imported)}, XTB ${f2(m.xtb)})`).join(", ")}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {preview.manualOnAccount && preview.manualOnAccount.length > 0 && (
+            <p className="note warn" style={{ marginBottom: 0 }}>
+              Na koncie „{preview.account}” są już transakcje wpisane ręcznie:{" "}
+              {preview.manualOnAccount.map((m) => `${m.symbol} (${m.count})`).join(", ")}. Jeśli dotyczą tych samych zakupów co import, usuń je w
+              zakładce Transakcje, żeby się nie zdublowały. Import zapisuje spółki z GPW z końcówką .PL (np. XTB.PL).
+            </p>
+          )}
+        </section>
+      )}
 
       {preview.items && !result.ok && (
         <section className="panel scroll">
