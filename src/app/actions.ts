@@ -13,6 +13,7 @@ import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType } from "@/lib/portfolio";
 import { listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
+import { parseBondStatement, StatementError, StatementLot } from "@/lib/bondStatement";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
@@ -566,4 +567,75 @@ export async function saveInstrumentPortfolios(_: FormState, fd: FormData): Prom
   })();
   revalidateAll();
   return { ok: "Zapisano." };
+}
+
+// ---------- obligacje z wyciągu ----------
+
+export type BondPreview = FormState & {
+  account?: string;
+  lots?: (StatementLot & { duplicate: boolean })[];
+  errors?: StatementError[];
+  imported?: number;
+};
+
+const bondExternalId = (account: string, l: { series: string; purchaseDate: string }) => `wyciag:${account}:${l.series}:${l.purchaseDate}`;
+
+export async function previewBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
+  await requireAuth();
+  const account = str(fd, "account");
+  const text = String(fd.get("text") ?? "");
+  if (!account) return { error: "Podaj nazwę konta, np. Obligacje Pekao." };
+  if (!text.trim()) return { error: "Wklej tekst wyciągu." };
+  const { lots, errors } = parseBondStatement(text);
+  if (!lots.length && !errors.length) return { error: "Nie znalazłem żadnej serii obligacji (np. EDO0335, COI1128) w tekście." };
+  const db = getDb();
+  const dupId = db.prepare("SELECT 1 FROM transactions WHERE external_id = ?");
+  // ręcznie wpisany zakup tej samej serii w tym samym dniu na tym koncie też traktujemy jako duplikat
+  const dupManual = db.prepare(
+    `SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
+     WHERE a.name = ? AND i.symbol = ? AND t.trade_date = ? AND t.type = 'BUY'`,
+  );
+  return {
+    account,
+    errors,
+    lots: lots.map((l) => ({
+      ...l,
+      duplicate: Boolean(dupId.get(bondExternalId(account, l)) || dupManual.get(account, l.series, l.purchaseDate)),
+    })),
+  };
+}
+
+export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
+  await requireAuth();
+  const account = str(fd, "account");
+  let lots: StatementLot[];
+  try {
+    lots = JSON.parse(str(fd, "payload"));
+    if (!Array.isArray(lots)) throw new Error();
+  } catch {
+    return { error: "Nie udało się odczytać podglądu. Pokaż podgląd jeszcze raz." };
+  }
+  if (!account) return { error: "Brak nazwy konta." };
+  const db = getDb();
+  const existing = db.prepare("SELECT currency FROM accounts WHERE name = ?").get(account) as { currency: string } | undefined;
+  if (existing && existing.currency !== "PLN") return { error: `Konto „${account}” ma walutę ${existing.currency}, obligacje są w PLN.` };
+  let imported = 0;
+  db.transaction(() => {
+    const accountId = ensureAccount(account, { currency: "PLN", trackCash: false });
+    if (!existing) db.prepare("UPDATE accounts SET kind = 'OBLIGACJE' WHERE id = ?").run(accountId);
+    const findInst = db.prepare("SELECT id FROM instruments WHERE symbol = ?");
+    const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol, bond_type, nominal) VALUES(?, ?, 'BOND', 'PLN', NULL, ?, 100)");
+    const addTx = db.prepare(
+      `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, currency, note, source, external_id)
+       VALUES(?, ?, 'BUY', ?, ?, 100, 0, 'PLN', ?, 'wyciąg', ?)`,
+    );
+    for (const l of lots) {
+      if (!(l.type in BOND_TYPES) || !(l.quantity > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(l.purchaseDate)) continue;
+      let inst = (findInst.get(l.series) as { id: number } | undefined)?.id;
+      if (!inst) inst = Number(addInst.run(l.series, `Obligacje ${BOND_TYPES[l.type].label}`, l.type).lastInsertRowid);
+      imported += addTx.run(accountId, inst, l.purchaseDate, l.quantity, `z wyciągu, wykup ${l.maturity}`, bondExternalId(account, l)).changes;
+    }
+  })();
+  revalidateAll();
+  return { ok: `Dodano ${imported} partii obligacji na konto „${account}”.`, imported };
 }

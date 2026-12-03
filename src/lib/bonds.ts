@@ -108,3 +108,11 @@ export function bondUnitValue(opts: {
 export function daysBetween(a: string, b: string): number {
   return Math.round((parseDate(b).getTime() - parseDate(a).getTime()) / DAY);
 }
+
+/**
+ * Data zakupu z daty wykupu: obligacja detaliczna jest wykupywana dokładnie po okresie liczonym od dnia zakupu,
+ * więc cofamy datę wykupu o długość okresu (np. EDO wykup 2035-03-15 -> zakup 2025-03-15).
+ */
+export function purchaseDateFromMaturity(type: BondType, maturity: string): string {
+  return addMonths(parseDate(maturity), -BOND_TYPES[type].termMonths).toISOString().slice(0, 10);
+}
