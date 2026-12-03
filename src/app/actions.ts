@@ -93,6 +93,7 @@ export async function deleteAccount(fd: FormData) {
   const used = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id = ?").get(id) as { n: number };
   if (used.n === 0) db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
   revalidateAll();
+  redirect("/konta");
 }
 
 // ---------- instrumenty ----------

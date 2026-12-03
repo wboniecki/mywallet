@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import StatusForm from "@/components/StatusForm";
+import TransactionsTable from "@/components/TransactionsTable";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { CURRENCIES, price } from "@/lib/format";
-import { InstrumentRow, bondRates, today } from "@/lib/repo";
+import { InstrumentRow, bondRates, listAccounts, listTransactions, today } from "@/lib/repo";
 import { deleteInstrument, deletePrice, saveInstrument, savePrice } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
     close: number;
     source: string;
   }[];
-  const used = (db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE instrument_id = ?").get(id) as { n: number }).n;
+  const txs = listTransactions().filter((t) => t.instrument_id === id);
+  const used = txs.length;
   const rates = bondRates().get(id) ?? {};
   const spec = inst.bond_type ? BOND_TYPES[inst.bond_type as BondType] : null;
   const periods = spec ? Math.ceil(spec.termMonths / spec.periodMonths) : 0;
@@ -40,6 +42,11 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
         </h1>
         {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
       </div>
+
+      <section className="panel scroll">
+        <h2>Transakcje</h2>
+        <TransactionsTable txs={txs} accounts={listAccounts()} instruments={[inst]} hide={["instrument"]} empty="Brak transakcji na tym instrumencie." />
+      </section>
 
       <section className="panel">
         <h2>Dane instrumentu</h2>

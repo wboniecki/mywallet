@@ -1,10 +1,33 @@
 import Link from "next/link";
+import DataTable, { Column, Row } from "@/components/DataTable";
 import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
 import { latestFx, listAccounts, listInstruments, loadPortfolioInput } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
+
+const OPEN_COLUMNS: Column[] = [
+  { key: "instrument", label: "Instrument", filter: "text" },
+  { key: "rodzaj", label: "Rodzaj", filter: "select" },
+  { key: "konto", label: "Konto", filter: "select" },
+  { key: "ilosc", label: "Ilość", numeric: true },
+  { key: "srednia", label: "Śr. cena", numeric: true },
+  { key: "kurs", label: "Kurs", numeric: true },
+  { key: "koszt", label: "Koszt (PLN)", numeric: true, total: "money" },
+  { key: "wartosc", label: "Wartość (PLN)", numeric: true, total: "money" },
+  { key: "wynik", label: "Wynik", numeric: true, total: "signed" },
+  { key: "proc", label: "%", numeric: true },
+  { key: "dywidendy", label: "Dywid.", numeric: true, total: "money" },
+  { key: "udzial", label: "Udział", numeric: true },
+];
+
+const CLOSED_COLUMNS: Column[] = [
+  { key: "instrument", label: "Instrument", filter: "text" },
+  { key: "konto", label: "Konto", filter: "select" },
+  { key: "wynik", label: "Wynik zrealizowany", numeric: true, total: "signed" },
+  { key: "dywidendy", label: "Dywidendy netto", numeric: true, total: "money" },
+];
 
 export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ konto?: string }> }) {
   const { konto } = await searchParams;
@@ -47,6 +70,118 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       </>
     );
   }
+
+  const instCell = (id: number, accountId: number) => {
+    const inst = instruments.get(id)!;
+    return { inst, account: accName.get(accountId) ?? "" };
+  };
+  const accountLink = (id: number) => <Link href={`/konta/${id}`}>{accName.get(id)}</Link>;
+
+  const openRows: Row[] = [
+    ...open.map((p): Row => {
+      const { inst, account } = instCell(p.instrumentId, p.accountId);
+      const value = p.valuePln ?? p.costPln;
+      const share = summary.totalPln ? value / summary.totalPln : null;
+      const kind = KIND_LABEL[inst.kind];
+      const ret = p.unrealizedPln !== null && p.costPln ? p.unrealizedPln / p.costPln : null;
+      return {
+        key: `${p.accountId}:${p.instrumentId}`,
+        cells: [
+          <>
+            <Link className="sym" href={`/instrumenty/${inst.id}`}>
+              {inst.symbol}
+            </Link>
+            {p.valueEstimated && <span className="chip">szacunek</span>}
+            {p.oversold && <span className="chip warn">sprzedano więcej niż kupiono</span>}
+            {p.missingFx && <span className="chip warn">brak kursu waluty</span>}
+            <div className="muted small">{inst.name ?? (inst.bond_type ? BOND_TYPES[inst.bond_type as BondType]?.label : "")}</div>
+          </>,
+          <>
+            {kind}
+            {inst.bond_type && <span className="muted"> {inst.bond_type}</span>}
+          </>,
+          <span className="muted">{accountLink(p.accountId)}</span>,
+          qty(p.quantity),
+          p.avgPriceCur !== null ? price(p.avgPriceCur) : "–",
+          p.lastPrice !== null ? (
+            <>
+              {price(p.lastPrice)} <span className="muted small">{inst.kind === "BOND" ? "PLN" : inst.currency}</span>
+              <div className="muted small">{p.lastPriceDate}</div>
+            </>
+          ) : (
+            <span className="chip warn">brak</span>
+          ),
+          money(p.costPln),
+          p.valuePln !== null ? (
+            money(p.valuePln)
+          ) : (
+            <>
+              {money(p.costPln)}
+              <div className="muted small">wg kosztu</div>
+            </>
+          ),
+          <span className={tone(p.unrealizedPln)}>{signed(p.unrealizedPln)}</span>,
+          <span className={tone(p.unrealizedPln)}>{ret !== null ? pct(ret) : "–"}</span>,
+          p.dividendsNetPln ? money(p.dividendsNetPln) : "",
+          pct(share).replace("+", ""),
+        ],
+        sort: [inst.symbol, kind, account, p.quantity, p.avgPriceCur, p.lastPrice, p.costPln, value, p.unrealizedPln, ret, p.dividendsNetPln || null, share],
+        filter: [`${inst.symbol} ${inst.name ?? ""} ${inst.bond_type ?? ""}`, kind, account],
+      };
+    }),
+    ...cash.map((c): Row => {
+      const account = accName.get(c.accountId) ?? "";
+      const share = summary.totalPln && c.valuePln !== null ? c.valuePln / summary.totalPln : null;
+      return {
+        key: `cash:${c.accountId}`,
+        cells: [
+          <>
+            <Link className="sym" href={`/konta/${c.accountId}`}>
+              Gotówka {c.currency}
+            </Link>
+            {c.approx && <span className="chip warn">przybliżona</span>}
+            {c.balance < 0 && <span className="chip warn">ujemne saldo</span>}
+            {c.valuePln === null && <span className="chip warn">brak kursu waluty</span>}
+            <div className="muted small">wolne środki</div>
+          </>,
+          "Gotówka",
+          <span className="muted">{accountLink(c.accountId)}</span>,
+          money(c.balance, c.currency),
+          "",
+          "",
+          money(c.valuePln),
+          money(c.valuePln),
+          "",
+          "",
+          "",
+          pct(share).replace("+", ""),
+        ],
+        sort: [`Gotówka ${c.currency}`, "Gotówka", account, null, null, null, c.valuePln, c.valuePln, null, null, null, share],
+        filter: [`Gotówka ${c.currency} ${c.currency}`, "Gotówka", account],
+      };
+    }),
+  ];
+
+  const closedRows: Row[] = closed.map((p) => {
+    const { inst, account } = instCell(p.instrumentId, p.accountId);
+    return {
+      key: `${p.accountId}:${p.instrumentId}`,
+      cells: [
+        <Link key="i" className="sym" href={`/instrumenty/${inst.id}`}>
+          {inst.symbol}
+        </Link>,
+        <span key="a" className="muted">
+          {accountLink(p.accountId)}
+        </span>,
+        <span key="w" className={tone(p.realizedPln)}>
+          {signed(p.realizedPln)}
+        </span>,
+        money(p.dividendsNetPln),
+      ],
+      sort: [inst.symbol, account, p.realizedPln, p.dividendsNetPln],
+      filter: [`${inst.symbol} ${inst.name ?? ""}`, account],
+    };
+  });
 
   return (
     <>
@@ -113,95 +248,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
 
       <section className="panel scroll">
         <h2>Otwarte pozycje{cash.length > 0 ? " i gotówka" : ""}</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Instrument</th>
-              <th>Konto</th>
-              <th className="n">Ilość</th>
-              <th className="n">Śr. cena</th>
-              <th className="n">Kurs</th>
-              <th className="n">Koszt (PLN)</th>
-              <th className="n">Wartość (PLN)</th>
-              <th className="n">Wynik</th>
-              <th className="n">%</th>
-              <th className="n">Dywid.</th>
-              <th className="n">Udział</th>
-            </tr>
-          </thead>
-          <tbody>
-            {open.map((p) => {
-              const inst = instruments.get(p.instrumentId)!;
-              const share = summary.totalPln ? (p.valuePln ?? p.costPln) / summary.totalPln : null;
-              return (
-                <tr key={`${p.accountId}:${p.instrumentId}`}>
-                  <td>
-                    <Link className="sym" href={`/instrumenty/${inst.id}`}>
-                      {inst.symbol}
-                    </Link>
-                    <span className="chip">{inst.bond_type ? inst.bond_type : KIND_LABEL[inst.kind]}</span>
-                    {p.valueEstimated && <span className="chip">szacunek</span>}
-                    {p.oversold && <span className="chip warn">sprzedano więcej niż kupiono</span>}
-                    {p.missingFx && <span className="chip warn">brak kursu waluty</span>}
-                    <div className="muted small">
-                      {inst.name ?? (inst.bond_type ? BOND_TYPES[inst.bond_type as BondType]?.label : "")}
-                    </div>
-                  </td>
-                  <td className="muted">{accName.get(p.accountId)}</td>
-                  <td className="n">{qty(p.quantity)}</td>
-                  <td className="n">{p.avgPriceCur !== null ? price(p.avgPriceCur) : "–"}</td>
-                  <td className="n">
-                    {p.lastPrice !== null ? (
-                      <>
-                        {price(p.lastPrice)} <span className="muted small">{inst.kind === "BOND" ? "PLN" : inst.currency}</span>
-                        <div className="muted small">{p.lastPriceDate}</div>
-                      </>
-                    ) : (
-                      <span className="chip warn">brak</span>
-                    )}
-                  </td>
-                  <td className="n">{money(p.costPln)}</td>
-                  <td className="n">{money(p.valuePln)}</td>
-                  <td className={`n ${tone(p.unrealizedPln)}`}>{signed(p.unrealizedPln)}</td>
-                  <td className={`n ${tone(p.unrealizedPln)}`}>
-                    {p.unrealizedPln !== null && p.costPln ? pct(p.unrealizedPln / p.costPln) : "–"}
-                  </td>
-                  <td className="n">{p.dividendsNetPln ? money(p.dividendsNetPln) : ""}</td>
-                  <td className="n">{pct(share).replace("+", "")}</td>
-                </tr>
-              );
-            })}
-            {cash.map((c) => (
-              <tr key={`cash:${c.accountId}`}>
-                <td>
-                  <Link className="sym" href="/konta">
-                    Gotówka {c.currency}
-                  </Link>
-                  {c.approx && <span className="chip warn">przybliżona</span>}
-                  {c.balance < 0 && <span className="chip warn">ujemne saldo</span>}
-                  {c.valuePln === null && <span className="chip warn">brak kursu waluty</span>}
-                  <div className="muted small">wolne środki</div>
-                </td>
-                <td className="muted">{accName.get(c.accountId)}</td>
-                <td className="n">{money(c.balance, c.currency)}</td>
-                <td colSpan={2}></td>
-                <td className="n">{money(c.valuePln)}</td>
-                <td className="n">{money(c.valuePln)}</td>
-                <td colSpan={3}></td>
-                <td className="n">{pct(summary.totalPln && c.valuePln !== null ? c.valuePln / summary.totalPln : null).replace("+", "")}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={5}>Razem</td>
-              <td className="n">{money(summary.costPln + summary.cashPln)}</td>
-              <td className="n">{money(summary.totalPln)}</td>
-              <td className={`n ${tone(summary.unrealizedPln)}`}>{signed(summary.unrealizedPln)}</td>
-              <td colSpan={3}></td>
-            </tr>
-          </tfoot>
-        </table>
+        <DataTable columns={OPEN_COLUMNS} rows={openRows} prefix="p" defaultSort="-wartosc" />
         {fx.size > 0 && (
           <p className="muted small" style={{ marginBottom: 0 }}>
             Kursy NBP: {[...fx].map(([c, v]) => `${c} ${price(v.rate)} (${v.date})`).join(", ")}. Wycena obligacji szacunkowa,
@@ -215,26 +262,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <summary>
             <strong>Zamknięte pozycje</strong> <span className="muted">({closed.length})</span>
           </summary>
-          <table style={{ marginTop: 10 }}>
-            <thead>
-              <tr>
-                <th>Instrument</th>
-                <th>Konto</th>
-                <th className="n">Wynik zrealizowany</th>
-                <th className="n">Dywidendy netto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {closed.map((p) => (
-                <tr key={`${p.accountId}:${p.instrumentId}`}>
-                  <td className="sym">{instruments.get(p.instrumentId)?.symbol}</td>
-                  <td className="muted">{accName.get(p.accountId)}</td>
-                  <td className={`n ${tone(p.realizedPln)}`}>{signed(p.realizedPln)}</td>
-                  <td className="n">{money(p.dividendsNetPln)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div style={{ marginTop: 10 }}>
+            <DataTable columns={CLOSED_COLUMNS} rows={closedRows} prefix="z" defaultSort="-wynik" />
+          </div>
         </details>
       )}
     </>
