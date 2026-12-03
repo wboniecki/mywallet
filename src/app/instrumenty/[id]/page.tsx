@@ -6,6 +6,7 @@ import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/b
 import { getDb } from "@/lib/db";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
+import { quoteLinks } from "@/lib/symbols";
 import { InstrumentRow, bondRates, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import { deleteInstrument, deletePrice, saveInstrument, saveInstrumentPortfolios, savePrice } from "../../actions";
 
@@ -23,6 +24,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   }[];
   const txs = listTransactions().filter((t) => t.instrument_id === id);
   const used = txs.length;
+  const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
   const accounts = listAccounts();
   const portfolios = listPortfolios();
   const membership = portfolioItems();
@@ -48,7 +50,19 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
         <h1>
           {inst.symbol} <span className="muted" style={{ fontWeight: 400 }}>{inst.name}</span>
         </h1>
-        {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
+        <div className="actions">
+          {links && (
+            <>
+              <a className="btn small" href={links.tradingview} target="_blank" rel="noopener noreferrer">
+                TradingView ↗
+              </a>
+              <a className="btn small" href={links.yahoo} target="_blank" rel="noopener noreferrer">
+                Yahoo Finance ↗
+              </a>
+            </>
+          )}
+          {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
+        </div>
       </div>
 
       <section className="panel scroll">
