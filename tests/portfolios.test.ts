@@ -24,3 +24,21 @@ describe("własne portfele (migracja 5)", () => {
     expect(() => db.prepare("INSERT INTO portfolios(name) VALUES ('Drugi')").run()).toThrow();
   });
 });
+
+describe("gotówka w portfelach (migracja 6)", () => {
+  it("przypisanie konta znika z portfelem lub kontem", () => {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
+    migrate(db);
+    db.exec(`
+      INSERT INTO accounts(id, name, kind, track_cash) VALUES (1, 'OSZCZEDNOSCI', 'GOTOWKA', 1), (2, 'INNE', 'ZWYKLE', 1);
+      INSERT INTO portfolios(id, name) VALUES (1, 'Poduszka');
+      INSERT INTO portfolio_cash VALUES (1, 1), (1, 2);
+    `);
+    const count = () => (db.prepare("SELECT COUNT(*) AS n FROM portfolio_cash").get() as { n: number }).n;
+    db.prepare("DELETE FROM accounts WHERE id = 2").run();
+    expect(count()).toBe(1);
+    db.prepare("DELETE FROM portfolios WHERE id = 1").run();
+    expect(count()).toBe(0);
+  });
+});

@@ -3,7 +3,7 @@ import DataTable, { Column, Row } from "@/components/DataTable";
 import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
-import { latestFx, listAccounts, listInstruments, listPortfolios, loadPortfolioInput, portfolioItems, positionKey } from "@/lib/repo";
+import { latestFx, listAccounts, listInstruments, listPortfolios, loadPortfolioInput, portfolioCash, portfolioItems, positionKey } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +35,11 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const portfolios = listPortfolios();
   const custom = portfel ? portfolios.find((p) => p.id === Number(portfel)) ?? null : null;
   const members = custom ? portfolioItems().get(custom.id) ?? new Set<string>() : null;
+  const cashMembers = custom ? portfolioCash().get(custom.id) ?? new Set<number>() : null;
   const inPortfolio = (accountId: number, instrumentId: number) => members === null || members.has(positionKey(accountId, instrumentId));
   const allAccounts = listAccounts();
-  const accounts = members === null ? allAccounts : allAccounts.filter((a) => [...members].some((k) => k.startsWith(`${a.id}:`)));
+  const accounts =
+    members === null ? allAccounts : allAccounts.filter((a) => cashMembers!.has(a.id) || [...members].some((k) => k.startsWith(`${a.id}:`)));
   const href = (q: { konto?: number | null; portfel?: number | null }) => {
     const sp = new URLSearchParams();
     if (q.portfel) sp.set("portfel", String(q.portfel));
@@ -51,12 +53,10 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const all = computePositions(input).filter(
     (p) => (accountFilter === null || p.accountId === accountFilter) && inPortfolio(p.accountId, p.instrumentId),
   );
-  // własne portfele obejmują tylko papiery, bez gotówki
-  const cash = custom
-    ? []
-    : computeCash(input.transactions, input.accounts ?? [], input.fxNow).filter(
-        (c) => (accountFilter === null || c.accountId === accountFilter) && (Math.abs(c.balance) >= 0.005 || accountFilter !== null),
-      );
+  // gotówka: w całym portfelu każde konto śledzące środki (także z saldem 0), we własnym tylko wybrane konta
+  const cash = computeCash(input.transactions, input.accounts ?? [], input.fxNow).filter(
+    (c) => (accountFilter === null || c.accountId === accountFilter) && (cashMembers === null || cashMembers.has(c.accountId)),
+  );
   const summary = summarize(all, cash);
   const open = all.filter((p) => p.quantity > 0).sort((a, b) => (b.valuePln ?? b.costPln) - (a.valuePln ?? a.costPln));
   const closed = all.filter((p) => p.quantity === 0);
@@ -245,7 +245,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
         </div>
       )}
 
-      {custom && all.length === 0 && (
+      {custom && all.length === 0 && cash.length === 0 && (
         <div className="panel empty">
           Portfel „{custom.name}” nie ma jeszcze pozycji. <Link href={`/portfele/${custom.id}`}>Dodaj instrumenty</Link>
         </div>

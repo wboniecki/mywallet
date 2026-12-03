@@ -171,6 +171,14 @@ const MIGRATIONS: Migration[] = [
     PRIMARY KEY (portfolio_id, account_id, instrument_id)
   );
   `,
+  // 6: gotówka kont (saldo całego konta) jako składnik własnego portfela
+  `
+  CREATE TABLE portfolio_cash (
+    portfolio_id INTEGER NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    PRIMARY KEY (portfolio_id, account_id)
+  );
+  `,
 ];
 
 declare global {

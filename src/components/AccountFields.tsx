@@ -36,9 +36,15 @@ export default function AccountFields({ sfx, a }: { sfx: string; a?: { name: str
         </select>
       </label>
       <label className="check span-all">
-        <input id={`track-${sfx}`} type="checkbox" name="track_cash" defaultChecked={Boolean(a?.track_cash)} /> Śledź wolne środki (saldo gotówki
+        <input id={`track-${sfx}`} type="checkbox" name="track_cash" defaultChecked={Boolean(a?.track_cash)} /> Śledź wolne środki (przy koncie „Gotówka / oszczędności” zawsze; saldo gotówki
         z wpłat, wypłat, kupna, sprzedaży i dywidend wliczane do wartości portfela)
       </label>
+      {sfx === "new" && (
+        <label>
+          Saldo początkowe (opcjonalnie)
+          <input id="opening-new" name="opening_balance" inputMode="decimal" placeholder="np. 25 000,00" />
+        </label>
+      )}
     </>
   );
 }

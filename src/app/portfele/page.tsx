@@ -1,6 +1,6 @@
 import Link from "next/link";
 import StatusForm from "@/components/StatusForm";
-import { listPortfolios, portfolioItems } from "@/lib/repo";
+import { listPortfolios, portfolioCash, portfolioItems } from "@/lib/repo";
 import { savePortfolio } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -8,11 +8,13 @@ export const dynamic = "force-dynamic";
 export default function PortfoliosPage() {
   const portfolios = listPortfolios();
   const items = portfolioItems();
+  const cash = portfolioCash();
   return (
     <>
       <h1>Portfele</h1>
       <p className="muted" style={{ margin: 0 }}>
-        Własny portfel to nazwany zestaw pozycji, czyli instrumentów na konkretnych kontach (bez gotówki). Wybierzesz go na stronie głównej
+        Własny portfel to nazwany zestaw pozycji (instrumentów na konkretnych kontach) i, jeśli chcesz, gotówki z wybranych kont, np. konta
+        oszczędnościowego w portfelu „Poduszka finansowa”. Wybierzesz go na stronie głównej
         obok widoku „Cały portfel”.
       </p>
       {portfolios.length > 0 && (
@@ -22,6 +24,7 @@ export default function PortfoliosPage() {
               <tr>
                 <th>Portfel</th>
                 <th className="n">Pozycji</th>
+                <th className="n">Kont z gotówką</th>
                 <th></th>
               </tr>
             </thead>
@@ -34,6 +37,7 @@ export default function PortfoliosPage() {
                     </Link>
                   </td>
                   <td className="n">{items.get(p.id)?.size ?? 0}</td>
+                  <td className="n">{cash.get(p.id)?.size ?? 0}</td>
                   <td className="n">
                     <Link href={`/?portfel=${p.id}`}>Pokaż wyniki</Link>
                   </td>

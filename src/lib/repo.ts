@@ -174,6 +174,16 @@ export function portfolioItems(): Map<number, Set<string>> {
   return out;
 }
 
+/** Konta, których gotówka należy do portfeli: portfolioId -> zbiór id kont. */
+export function portfolioCash(): Map<number, Set<number>> {
+  const out = new Map<number, Set<number>>();
+  for (const r of getDb().prepare("SELECT portfolio_id, account_id FROM portfolio_cash").all() as { portfolio_id: number; account_id: number }[]) {
+    if (!out.has(r.portfolio_id)) out.set(r.portfolio_id, new Set());
+    out.get(r.portfolio_id)!.add(r.account_id);
+  }
+  return out;
+}
+
 /** Pary konto + instrument, na których są jakiekolwiek transakcje. */
 export function tradedPositions(): { account_id: number; instrument_id: number }[] {
   return getDb()
