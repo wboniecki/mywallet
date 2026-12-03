@@ -317,3 +317,40 @@ export function summarize(positions: Position[], cash: CashBalance[] = []): Summ
     positionsWithoutPrice,
   };
 }
+
+/**
+ * Najniższe saldo gotówki konta na koniec dnia, od dnia `from` włącznie (po uwzględnieniu wszystkich `transactions`).
+ * Służy do sprawdzenia, czy zakup nie wprowadza konta na minus, także później (np. przed wcześniej wpisaną wypłatą).
+ */
+export function lowestCashFrom(
+  transactions: Tx[],
+  account: Account,
+  fxNow: Map<string, number>,
+  from: string,
+): { lowest: number; date: string; before: number } {
+  const rate = (c: string) => (c === "PLN" ? 1 : fxNow.get(c));
+  const txs = transactions.filter((t) => t.accountId === account.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let balance = 0;
+  let before = 0;
+  let lowest = Infinity;
+  let lowestDate = from;
+  for (let i = 0; i < txs.length; i++) {
+    const tx = txs[i];
+    const v = cashEffect(tx);
+    if (tx.currency === account.currency) balance += v;
+    else {
+      const f = rate(tx.currency);
+      const t = rate(account.currency);
+      if (f !== undefined && t) balance += (v * f) / t;
+    }
+    const endOfDay = i + 1 === txs.length || txs[i + 1].date !== tx.date;
+    if (!endOfDay) continue;
+    if (tx.date < from) before = balance;
+    else if (balance < lowest) {
+      lowest = balance;
+      lowestDate = tx.date;
+    }
+  }
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return { lowest: lowest === Infinity ? r(before) : r(lowest), date: lowestDate, before: r(before) };
+}

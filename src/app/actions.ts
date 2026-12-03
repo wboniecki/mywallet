@@ -11,8 +11,8 @@ import { CURRENCIES, parseNumber } from "@/lib/format";
 import { refreshMarketData } from "@/lib/jobs";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
-import { cashEffect, computeCash, isCashType } from "@/lib/portfolio";
-import { listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
+import { cashEffect, computeCash, isCashType, lowestCashFrom } from "@/lib/portfolio";
+import { latestFx, listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
 import { parseBondStatement, statementDate, StatementError, StatementLot } from "@/lib/bondStatement";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
@@ -235,7 +235,35 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
     fx = null; // uzupełni zadanie w tle
   }
 
+  // kupno na koncie ze śledzeniem gotówki: środki muszą wystarczyć (opcjonalnie z wpłatą dodaną razem z zakupem)
+  const cost = Math.round((quantity * price + fee) * 100) / 100;
+  const withDeposit = type === "BUY" && !id && fd.get("add_deposit") === "1";
+  const accRow = listAccounts().find((a) => a.id === accountId);
+  if (type === "BUY" && accRow?.track_cash) {
+    const others = listTransactions().map(toTx).filter((t) => t.id !== id);
+    const draft = { id: Number.MAX_SAFE_INTEGER, accountId, instrumentId: inst, type: "BUY" as const, date, quantity, price, fee, amount: null, tax: 0, currency, fxRate: null };
+    const dep = { ...draft, id: Number.MAX_SAFE_INTEGER - 1, instrumentId: null, type: "DEPOSIT" as const, quantity: 0, price: 0, fee: 0, amount: cost };
+    const fxNow = new Map([...latestFx()].map(([c, v]) => [c, v.rate]));
+    const check = lowestCashFrom([...others, ...(withDeposit ? [dep] : []), draft], toAccount(accRow), fxNow, date);
+    if (check.lowest < -0.005) {
+      const m = (n: number) => n.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const later = check.date !== date ? ` Po tym zakupie saldo spadłoby do ${m(check.lowest)} ${accRow.currency} w dniu ${check.date}.` : "";
+      return {
+        error: `Za mało środków na koncie „${accRow.name}”: przed ${date} było ${m(check.before)} ${accRow.currency}, zakup kosztuje ${m(cost)} ${currency}.${later} Zaznacz „Dodaj wpłatę na ten zakup” albo dodaj wpłatę na stronie konta.`,
+      };
+    }
+  }
+
   const values = [accountId, inst, type, date, quantity, price, fee, type === "DIVIDEND" ? amount : null, tax, currency, fx?.rate ?? null, fx?.date ?? null, str(fd, "note") || null];
+  if (withDeposit) {
+    db.prepare("INSERT INTO transactions(account_id, instrument_id, type, trade_date, amount, currency, note) VALUES(?, NULL, 'DEPOSIT', ?, ?, ?, ?)").run(
+      accountId,
+      date,
+      cost,
+      currency,
+      `wpłata na zakup ${symbol}`,
+    );
+  }
   if (id) {
     db.prepare(
       `UPDATE transactions SET account_id=?, instrument_id=?, type=?, trade_date=?, quantity=?, price=?, fee=?, amount=?, tax=?, currency=?, fx_rate=?, fx_date=?, note=? WHERE id=?`,
@@ -646,13 +674,15 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
     /* zostaje lista nowych partii */
   }
   let priced = 0;
+  let deposits = 0;
   const db = getDb();
   const existing = db.prepare("SELECT currency FROM accounts WHERE name = ?").get(account) as { currency: string } | undefined;
   if (existing && existing.currency !== "PLN") return { error: `Konto „${account}” ma walutę ${existing.currency}, obligacje są w PLN.` };
   let imported = 0;
   db.transaction(() => {
-    const accountId = ensureAccount(account, { currency: "PLN", trackCash: false });
+    const accountId = ensureAccount(account, { currency: "PLN", trackCash: true });
     if (!existing) db.prepare("UPDATE accounts SET kind = 'OBLIGACJE' WHERE id = ?").run(accountId);
+    db.prepare("UPDATE accounts SET track_cash = 1 WHERE id = ?").run(accountId);
     const findInst = db.prepare("SELECT id FROM instruments WHERE symbol = ?");
     const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol, bond_type, nominal) VALUES(?, ?, 'BOND', 'PLN', NULL, ?, 100)");
     const addTx = db.prepare(
@@ -664,6 +694,17 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
       let inst = (findInst.get(l.series) as { id: number } | undefined)?.id;
       if (!inst) inst = Number(addInst.run(l.series, `Obligacje ${BOND_TYPES[l.type].label}`, l.type).lastInsertRowid);
       imported += addTx.run(accountId, inst, l.purchaseDate, l.quantity, `z wyciągu, wykup ${l.maturity}`, bondExternalId(account, l)).changes;
+    }
+    // wpłata na każdy zakup z wyciągu (także zapisany wcześniej), żeby saldo gotówki konta obligacji nie spadło poniżej zera
+    const imported_ = db.prepare("SELECT quantity, price, fee FROM transactions WHERE external_id = ?");
+    const addDep = db.prepare(
+      `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, amount, currency, note, source, external_id)
+       VALUES(?, NULL, 'DEPOSIT', ?, ?, 'PLN', ?, 'wyciąg', ?)`,
+    );
+    for (const l of allLots) {
+      const buy = imported_.get(bondExternalId(account, l)) as { quantity: number; price: number; fee: number } | undefined;
+      if (!buy) continue;
+      deposits += addDep.run(accountId, l.purchaseDate, buy.quantity * buy.price + buy.fee, `wpłata na zakup ${l.series}`, `${bondExternalId(account, l)}:wplata`).changes;
     }
     if (saveValues) {
       // wycena z wyciągu: wartość serii / liczba sztuk (zsumowane, gdyby seria wystąpiła kilka razy)
@@ -685,7 +726,7 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
   })();
   revalidateAll();
   return {
-    ok: `Dodano ${imported} partii obligacji na konto „${account}”.${saveValues ? ` Zapisano wycenę z wyciągu (${asOf}) dla ${priced} serii.` : ""}`,
+    ok: `Dodano ${imported} partii obligacji na konto „${account}”${deposits ? ` i ${deposits} wpłat na ich zakup` : ""}.${saveValues ? ` Zapisano wycenę z wyciągu (${asOf}) dla ${priced} serii.` : ""}`,
     imported,
   };
 }

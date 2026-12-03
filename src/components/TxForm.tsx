@@ -30,11 +30,14 @@ export default function TxForm({
   instruments,
   tx,
   defaultDate,
+  cashAccounts = [],
 }: {
   accounts: string[];
   instruments: Inst[];
   tx?: Tx;
   defaultDate: string;
+  /** konta, które śledzą wolne środki (przy kupnie sprawdzamy saldo i można dodać wpłatę) */
+  cashAccounts?: string[];
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveTransaction, {});
   const [type, setType] = useState(tx?.type ?? "BUY");
@@ -42,6 +45,7 @@ export default function TxForm({
   const [quantity, setQuantity] = useState(n(tx?.quantity));
   const [priceS, setPrice] = useState(n(tx?.price));
   const [fee, setFee] = useState(n(tx?.fee));
+  const [account, setAccount] = useState(tx?.account ?? accounts[0] ?? "");
   const known = useMemo(() => new Map(instruments.map((i) => [i.symbol, i])), [instruments]);
   const sym = symbol.trim().toUpperCase();
   const existing = known.get(sym);
@@ -75,7 +79,7 @@ export default function TxForm({
       </label>
       <label>
         Konto
-        <input id="account" name="account" list="accounts" defaultValue={tx?.account ?? accounts[0] ?? ""} placeholder="np. XTB, IKE mBank" required />
+        <input id="account" name="account" list="accounts" value={account} onChange={(e) => setAccount(e.target.value)} placeholder="np. XTB, IKE mBank" required />
         <datalist id="accounts">
           {accounts.map((a) => (
             <option key={a} value={a} />
@@ -193,6 +197,12 @@ export default function TxForm({
             <label>
               Oprocentowanie 1. okresu (%)
               <input id="bond_rate" name="bond_rate" inputMode="decimal" placeholder="np. 6,55" />
+            </label>
+          )}
+          {type === "BUY" && !tx && cashAccounts.includes(account.trim()) && (
+            <label className="check span-all" style={{ color: "var(--fg)" }}>
+              <input id="add_deposit" type="checkbox" name="add_deposit" value="1" /> Dodaj wpłatę na ten zakup (ta sama kwota i data)
+              <span className="muted small"> konto „{account.trim()}” śledzi gotówkę, więc zakup musi mieć pokrycie w saldzie</span>
             </label>
           )}
           <p className="span-all muted small" style={{ margin: 0 }}>
