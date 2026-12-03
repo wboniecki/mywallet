@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { authEnabled } from "@/lib/auth";
 import { logout } from "./actions";
+import NavMenu from "@/components/NavMenu";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +24,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/transakcje">Transakcje</Link>
               <Link href="/instrumenty">Instrumenty</Link>
               <Link href="/konta">Konta</Link>
-              <Link href="/import">Import XTB</Link>
-              <Link href="/obligacje">Obligacje</Link>
+              <NavMenu
+                label="Import"
+                items={[
+                  { href: "/import", label: "XTB" },
+                  { href: "/obligacje", label: "Obligacje Pekao" },
+                ]}
+              />
               <Link href="/dane">Kursy i kopie</Link>
             </nav>
             {authEnabled() && (
