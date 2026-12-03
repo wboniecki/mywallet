@@ -328,7 +328,7 @@ export async function resetDatabase(_: FormState, fd: FormData): Promise<FormSta
   }
   const db = getDb();
   db.transaction(() => {
-    for (const t of ["transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
+    for (const t of ["portfolio_items", "portfolios", "transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
     db.prepare("DELETE FROM settings").run();
   })();
   revalidateAll();
@@ -499,4 +499,71 @@ export async function commitXtb(_: ImportPreview, fd: FormData): Promise<ImportP
   const imported = [...perAccount.values()].reduce((a, b) => a + b, 0);
   const detail = [...perAccount].map(([a, n]) => `${a}: ${n}`).join(", ");
   return { ok: `Zaimportowano ${imported} operacji (${detail}).`, imported };
+}
+
+// ---------- własne portfele ----------
+
+export async function savePortfolio(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const id = Number(str(fd, "id")) || null;
+  const name = str(fd, "name");
+  if (!name) return { error: "Podaj nazwę portfela." };
+  const db = getDb();
+  let newId: number | null = null;
+  try {
+    if (id) db.prepare("UPDATE portfolios SET name = ? WHERE id = ?").run(name, id);
+    else newId = Number(db.prepare("INSERT INTO portfolios(name) VALUES(?)").run(name).lastInsertRowid);
+  } catch {
+    return { error: "Portfel o tej nazwie już istnieje." };
+  }
+  revalidateAll();
+  if (newId) redirect(`/portfele/${newId}`);
+  return { ok: "Zapisano nazwę." };
+}
+
+export async function deletePortfolio(fd: FormData) {
+  await requireAuth();
+  getDb().prepare("DELETE FROM portfolios WHERE id = ?").run(Number(fd.get("id")));
+  revalidateAll();
+  redirect("/portfele");
+}
+
+function parsePairs(fd: FormData, field: string): [number, number][] {
+  return fd
+    .getAll(field)
+    .map((v) => String(v).split(":").map(Number))
+    .filter((p): p is [number, number] => p.length === 2 && p.every((n) => Number.isInteger(n) && n > 0));
+}
+
+/** Zapisuje pełny skład portfela (zaznaczone pozycje "konto:instrument"). */
+export async function savePortfolioItems(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const id = Number(str(fd, "id"));
+  const db = getDb();
+  if (!db.prepare("SELECT 1 FROM portfolios WHERE id = ?").get(id)) return { error: "Nie ma takiego portfela." };
+  const items = parsePairs(fd, "item");
+  db.transaction(() => {
+    db.prepare("DELETE FROM portfolio_items WHERE portfolio_id = ?").run(id);
+    const ins = db.prepare("INSERT OR IGNORE INTO portfolio_items(portfolio_id, account_id, instrument_id) VALUES(?, ?, ?)");
+    for (const [acc, inst] of items) ins.run(id, acc, inst);
+  })();
+  revalidateAll();
+  return { ok: `Zapisano skład portfela (${items.length} poz.).` };
+}
+
+/** Zapisuje przynależność pozycji jednego instrumentu do portfeli (zaznaczone "portfel:konto"). */
+export async function saveInstrumentPortfolios(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const instrumentId = Number(str(fd, "instrument_id"));
+  const pairs = parsePairs(fd, "item");
+  const db = getDb();
+  db.transaction(() => {
+    // tylko konta pokazane w formularzu; przypisania na innych kontach zostają
+    const del = db.prepare("DELETE FROM portfolio_items WHERE instrument_id = ? AND account_id = ?");
+    for (const acc of fd.getAll("scope").map(Number)) del.run(instrumentId, acc);
+    const ins = db.prepare("INSERT OR IGNORE INTO portfolio_items(portfolio_id, account_id, instrument_id) VALUES(?, ?, ?)");
+    for (const [pid, acc] of pairs) ins.run(pid, acc, instrumentId);
+  })();
+  revalidateAll();
+  return { ok: "Zapisano." };
 }

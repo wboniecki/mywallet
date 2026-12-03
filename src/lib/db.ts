@@ -157,6 +157,20 @@ const MIGRATIONS: Migration[] = [
       if (left.n === 0) db.prepare("DELETE FROM accounts WHERE id = ?").run(a.id);
     }
   },
+  // 5: własne portfele: nazwane zestawy pozycji (instrument na konkretnym koncie), bez gotówki
+  `
+  CREATE TABLE portfolios (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE portfolio_items (
+    portfolio_id INTEGER NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    instrument_id INTEGER NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+    PRIMARY KEY (portfolio_id, account_id, instrument_id)
+  );
+  `,
 ];
 
 declare global {

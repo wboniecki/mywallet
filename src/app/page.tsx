@@ -3,7 +3,7 @@ import DataTable, { Column, Row } from "@/components/DataTable";
 import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
-import { latestFx, listAccounts, listInstruments, loadPortfolioInput } from "@/lib/repo";
+import { latestFx, listAccounts, listInstruments, listPortfolios, loadPortfolioInput, portfolioItems, positionKey } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -29,17 +29,34 @@ const CLOSED_COLUMNS: Column[] = [
   { key: "dywidendy", label: "Dywidendy netto", numeric: true, total: "money" },
 ];
 
-export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ konto?: string }> }) {
-  const { konto } = await searchParams;
+export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ konto?: string; portfel?: string }> }) {
+  const { konto, portfel } = await searchParams;
   const accountFilter = konto ? Number(konto) : null;
-  const accounts = listAccounts();
+  const portfolios = listPortfolios();
+  const custom = portfel ? portfolios.find((p) => p.id === Number(portfel)) ?? null : null;
+  const members = custom ? portfolioItems().get(custom.id) ?? new Set<string>() : null;
+  const inPortfolio = (accountId: number, instrumentId: number) => members === null || members.has(positionKey(accountId, instrumentId));
+  const allAccounts = listAccounts();
+  const accounts = members === null ? allAccounts : allAccounts.filter((a) => [...members].some((k) => k.startsWith(`${a.id}:`)));
+  const href = (q: { konto?: number | null; portfel?: number | null }) => {
+    const sp = new URLSearchParams();
+    if (q.portfel) sp.set("portfel", String(q.portfel));
+    if (q.konto) sp.set("konto", String(q.konto));
+    const s = sp.toString();
+    return s ? `/?${s}` : "/";
+  };
   const instruments = new Map(listInstruments().map((i) => [i.id, i]));
-  const accName = new Map(accounts.map((a) => [a.id, a.name]));
+  const accName = new Map(allAccounts.map((a) => [a.id, a.name]));
   const input = loadPortfolioInput();
-  const all = computePositions(input).filter((p) => accountFilter === null || p.accountId === accountFilter);
-  const cash = computeCash(input.transactions, input.accounts ?? [], input.fxNow).filter(
-    (c) => (accountFilter === null || c.accountId === accountFilter) && (Math.abs(c.balance) >= 0.005 || accountFilter !== null),
+  const all = computePositions(input).filter(
+    (p) => (accountFilter === null || p.accountId === accountFilter) && inPortfolio(p.accountId, p.instrumentId),
   );
+  // własne portfele obejmują tylko papiery, bez gotówki
+  const cash = custom
+    ? []
+    : computeCash(input.transactions, input.accounts ?? [], input.fxNow).filter(
+        (c) => (accountFilter === null || c.accountId === accountFilter) && (Math.abs(c.balance) >= 0.005 || accountFilter !== null),
+      );
   const summary = summarize(all, cash);
   const open = all.filter((p) => p.quantity > 0).sort((a, b) => (b.valuePln ?? b.costPln) - (a.valuePln ?? a.costPln));
   const closed = all.filter((p) => p.quantity === 0);
@@ -186,22 +203,51 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <div className="head">
-        <h1>Portfel</h1>
-        <Link className="btn primary" href="/transakcje/nowa">
-          Dodaj transakcję
-        </Link>
+        <h1>{custom ? custom.name : "Portfel"}</h1>
+        <div className="actions">
+          {custom ? (
+            <Link className="btn" href={`/portfele/${custom.id}`}>
+              Edytuj skład
+            </Link>
+          ) : null}
+          <Link className="btn primary" href="/transakcje/nowa">
+            Dodaj transakcję
+          </Link>
+        </div>
       </div>
+
+      {portfolios.length > 0 && (
+        <div className="chips">
+          <Link href={href({ konto: custom ? null : accountFilter })} className={custom === null ? "on" : ""}>
+            Cały portfel
+          </Link>
+          {portfolios.map((p) => (
+            <Link key={p.id} href={href({ portfel: p.id })} className={custom?.id === p.id ? "on" : ""}>
+              {p.name}
+            </Link>
+          ))}
+          <Link href="/portfele" className="add">
+            + portfel
+          </Link>
+        </div>
+      )}
 
       {accounts.length > 1 && (
         <div className="chips">
-          <Link href="/" className={accountFilter === null ? "on" : ""}>
+          <Link href={href({ portfel: custom?.id })} className={accountFilter === null ? "on sub" : "sub"}>
             Wszystkie konta
           </Link>
           {accounts.map((a) => (
-            <Link key={a.id} href={`/?konto=${a.id}`} className={accountFilter === a.id ? "on" : ""}>
+            <Link key={a.id} href={href({ portfel: custom?.id, konto: a.id })} className={accountFilter === a.id ? "on sub" : "sub"}>
               {a.name}
             </Link>
           ))}
+        </div>
+      )}
+
+      {custom && all.length === 0 && (
+        <div className="panel empty">
+          Portfel „{custom.name}” nie ma jeszcze pozycji. <Link href={`/portfele/${custom.id}`}>Dodaj instrumenty</Link>
         </div>
       )}
 
