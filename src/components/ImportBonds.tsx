@@ -118,12 +118,12 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
             </label>
           )}
           <div className="actions" style={{ marginTop: 12 }}>
-            <button className="primary" type="button" onClick={commit} disabled={saving || (fresh.length === 0 && !(hasValues && saveValues))}>
+            <button className="primary" type="button" onClick={commit} disabled={saving || !preview.lots?.length}>
               {saving
                 ? "Zapisuję…"
                 : fresh.length
                   ? `Dodaj ${fresh.length} partii (${total.toLocaleString("pl-PL")} szt.)`
-                  : "Zaktualizuj tylko wycenę"}
+                  : "Uzupełnij wpłaty i wycenę"}
             </button>
             {shown.ok && <span className="note ok">{shown.ok}</span>}
             {shown.error && <span className="note err">{shown.error}</span>}
