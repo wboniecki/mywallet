@@ -13,7 +13,7 @@ import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType } from "@/lib/portfolio";
 import { listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
-import { parseBondStatement, StatementError, StatementLot } from "@/lib/bondStatement";
+import { parseBondStatement, statementDate, StatementError, StatementLot } from "@/lib/bondStatement";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
@@ -571,8 +571,18 @@ export async function saveInstrumentPortfolios(_: FormState, fd: FormData): Prom
 
 // ---------- obligacje z wyciągu ----------
 
+/** Tekst z PDF (wyciąg z banku), strona po stronie. */
+async function pdfText(buf: ArrayBuffer): Promise<string> {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  const { text } = await extractText(pdf, { mergePages: true });
+  return text;
+}
+
 export type BondPreview = FormState & {
   account?: string;
+  /** dzień, na który bank podał wartość obligacji */
+  asOf?: string | null;
   lots?: (StatementLot & { duplicate: boolean })[];
   errors?: StatementError[];
   imported?: number;
@@ -583,9 +593,17 @@ const bondExternalId = (account: string, l: { series: string; purchaseDate: stri
 export async function previewBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
   await requireAuth();
   const account = str(fd, "account");
-  const text = String(fd.get("text") ?? "");
+  let text = String(fd.get("text") ?? "");
+  const file = fd.get("file");
+  if (file instanceof File && file.size > 0) {
+    try {
+      text = await pdfText(await file.arrayBuffer());
+    } catch (e) {
+      return { error: `Nie udało się odczytać PDF ${file.name}: ${(e as Error).message}` };
+    }
+  }
   if (!account) return { error: "Podaj nazwę konta, np. Obligacje Pekao." };
-  if (!text.trim()) return { error: "Wklej tekst wyciągu." };
+  if (!text.trim()) return { error: "Wybierz plik PDF z wyciągiem albo wklej jego tekst." };
   const { lots, errors } = parseBondStatement(text);
   if (!lots.length && !errors.length) return { error: "Nie znalazłem żadnej serii obligacji (np. EDO0335, COI1128) w tekście." };
   const db = getDb();
@@ -597,6 +615,7 @@ export async function previewBonds(_: BondPreview, fd: FormData): Promise<BondPr
   );
   return {
     account,
+    asOf: statementDate(text),
     errors,
     lots: lots.map((l) => ({
       ...l,
@@ -608,6 +627,8 @@ export async function previewBonds(_: BondPreview, fd: FormData): Promise<BondPr
 export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
   await requireAuth();
   const account = str(fd, "account");
+  const asOf = str(fd, "as_of");
+  const saveValues = str(fd, "save_values") === "1" && /^\d{4}-\d{2}-\d{2}$/.test(asOf);
   let lots: StatementLot[];
   try {
     lots = JSON.parse(str(fd, "payload"));
@@ -616,6 +637,15 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
     return { error: "Nie udało się odczytać podglądu. Pokaż podgląd jeszcze raz." };
   }
   if (!account) return { error: "Brak nazwy konta." };
+  // wycena dotyczy wszystkich serii z wyciągu, także już zapisanych wcześniej
+  let allLots: StatementLot[] = lots;
+  try {
+    const all = JSON.parse(str(fd, "all") || "[]");
+    if (Array.isArray(all) && all.length) allLots = all;
+  } catch {
+    /* zostaje lista nowych partii */
+  }
+  let priced = 0;
   const db = getDb();
   const existing = db.prepare("SELECT currency FROM accounts WHERE name = ?").get(account) as { currency: string } | undefined;
   if (existing && existing.currency !== "PLN") return { error: `Konto „${account}” ma walutę ${existing.currency}, obligacje są w PLN.` };
@@ -635,7 +665,27 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
       if (!inst) inst = Number(addInst.run(l.series, `Obligacje ${BOND_TYPES[l.type].label}`, l.type).lastInsertRowid);
       imported += addTx.run(accountId, inst, l.purchaseDate, l.quantity, `z wyciągu, wykup ${l.maturity}`, bondExternalId(account, l)).changes;
     }
+    if (saveValues) {
+      // wycena z wyciągu: wartość serii / liczba sztuk (zsumowane, gdyby seria wystąpiła kilka razy)
+      const per = new Map<string, { value: number; qty: number }>();
+      for (const l of allLots) {
+        if (l.value === undefined || !(l.quantity > 0)) continue;
+        const v = per.get(l.series) ?? { value: 0, qty: 0 };
+        per.set(l.series, { value: v.value + l.value, qty: v.qty + l.quantity });
+      }
+      const setPrice = db.prepare(
+        "INSERT INTO prices(instrument_id, date, close, source) VALUES(?,?,?,'wyciąg') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source",
+      );
+      for (const [series, v] of per) {
+        const inst = (findInst.get(series) as { id: number } | undefined)?.id;
+        if (inst) setPrice.run(inst, asOf, Math.round((v.value / v.qty) * 10000) / 10000);
+        priced++;
+      }
+    }
   })();
   revalidateAll();
-  return { ok: `Dodano ${imported} partii obligacji na konto „${account}”.`, imported };
+  return {
+    ok: `Dodano ${imported} partii obligacji na konto „${account}”.${saveValues ? ` Zapisano wycenę z wyciągu (${asOf}) dla ${priced} serii.` : ""}`,
+    imported,
+  };
 }

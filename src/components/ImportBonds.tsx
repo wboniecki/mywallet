@@ -10,11 +10,17 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
   const shown = resultFor === preview ? result : {};
   const fresh = preview.lots?.filter((l) => !l.duplicate) ?? [];
   const total = fresh.reduce((s, l) => s + l.quantity, 0);
+  const [saveValues, setSaveValues] = useState(true);
+  const hasValues = Boolean(preview.asOf) && (preview.lots ?? []).some((l) => l.value !== undefined);
+  const sumValues = (preview.lots ?? []).reduce((s, l) => s + (l.value ?? 0), 0);
 
   const commit = () => {
     const fd = new FormData();
     fd.set("account", preview.account ?? "");
     fd.set("payload", JSON.stringify(fresh));
+    fd.set("all", JSON.stringify(preview.lots ?? []));
+    fd.set("as_of", preview.asOf ?? "");
+    fd.set("save_values", saveValues ? "1" : "");
     setResultFor(preview);
     startTransition(() => commitAction(fd));
   };
@@ -38,9 +44,13 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
             ))}
           </datalist>
         </label>
+        <label>
+          Wyciąg w PDF
+          <input id="file" name="file" type="file" accept=".pdf,application/pdf" />
+        </label>
         <label className="span-all">
-          Tekst wyciągu (otwórz PDF, zaznacz wszystko Ctrl+A, skopiuj i wklej tutaj)
-          <textarea id="text" name="text" rows={10} required placeholder={"EDO0335  50  5 000,00 zł  15.03.2035\nCOI1128  12  1 200,00 zł  02.11.2028"} />
+          albo tekst wyciągu (otwórz PDF, zaznacz wszystko Ctrl+A, skopiuj i wklej tutaj)
+          <textarea id="text" name="text" rows={6} placeholder={"EDO0335  50  5 000,00 zł  15.03.2035\nCOI1128  12  1 200,00 zł  02.11.2028"} />
         </label>
         <div className="actions span-all">
           <button className="primary" disabled={loading}>
@@ -74,6 +84,7 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
                 <th className="n">Nominał</th>
                 <th>Data wykupu</th>
                 <th>Data zakupu (wyliczona)</th>
+                <th className="n">Wartość z wyciągu</th>
                 <th></th>
               </tr>
             </thead>
@@ -85,6 +96,7 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
                   <td className="n">{(l.quantity * 100).toLocaleString("pl-PL", { style: "currency", currency: "PLN" })}</td>
                   <td className="num">{l.maturity}</td>
                   <td className="num">{l.purchaseDate}</td>
+                  <td className="n">{l.value !== undefined ? l.value.toLocaleString("pl-PL", { style: "currency", currency: "PLN" }) : ""}</td>
                   <td>
                     {l.duplicate && <span className="chip">już jest</span>}
                     {l.warning && <span className="chip warn">{l.warning}</span>}
@@ -93,9 +105,25 @@ export default function ImportBonds({ accounts }: { accounts: string[] }) {
               ))}
             </tbody>
           </table>
+          {hasValues && (
+            <label className="check" style={{ marginTop: 12, color: "var(--fg)" }}>
+              <input type="checkbox" checked={saveValues} onChange={(e) => setSaveValues(e.target.checked)} />
+              <span>
+                Zapisz wycenę z wyciągu na dzień {preview.asOf} (razem {sumValues.toLocaleString("pl-PL", { style: "currency", currency: "PLN" })}) jako
+                kurs serii.{" "}
+                <span className="muted small">
+                  Zastępuje szacunek z oprocentowania; usuniesz ją na stronie serii, gdy wpiszesz oprocentowanie albo wgrasz nowszy wyciąg.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="actions" style={{ marginTop: 12 }}>
-            <button className="primary" type="button" onClick={commit} disabled={saving || fresh.length === 0}>
-              {saving ? "Zapisuję…" : `Dodaj ${fresh.length} partii (${total.toLocaleString("pl-PL")} szt.)`}
+            <button className="primary" type="button" onClick={commit} disabled={saving || (fresh.length === 0 && !(hasValues && saveValues))}>
+              {saving
+                ? "Zapisuję…"
+                : fresh.length
+                  ? `Dodaj ${fresh.length} partii (${total.toLocaleString("pl-PL")} szt.)`
+                  : "Zaktualizuj tylko wycenę"}
             </button>
             {shown.ok && <span className="note ok">{shown.ok}</span>}
             {shown.error && <span className="note err">{shown.error}</span>}

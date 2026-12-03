@@ -9,6 +9,8 @@ export type StatementLot = {
   quantity: number;
   maturity: string;
   purchaseDate: string;
+  /** wartość całej pozycji na dzień wyciągu, jeśli bank ją podaje (PLN) */
+  value?: number;
   /** ostrzeżenie do pokazania w podglądzie (np. data wykupu nie pasuje do serii) */
   warning?: string;
 };
@@ -43,25 +45,73 @@ function findQuantity(s: string): number | null {
   return null;
 }
 
+/** Pierwsza kwota z groszami (np. "1 148,40"), po usunięciu dat. */
+function findAmount(s: string): number | null {
+  const cleaned = s.replace(new RegExp(DATE.source, "g"), " ");
+  const m = /(?<![\d,.])(\d{1,3}(?:[ \u00a0]\d{3})+|\d+),(\d{2})(?![\d,.])/.exec(cleaned);
+  return m ? Number(`${m[1].replace(/[ \u00a0]/g, "")}.${m[2]}`) : null;
+}
+
+const ISIN = /\bPL\d{10}\b/g;
+
+/** Data wyciągu ("... na dzień 03.12.2026"), jako RRRR-MM-DD. */
+export function statementDate(text: string): string | null {
+  const m = /na\s+dzie[ńn]\s+(\d{1,2})\.(\d{1,2})\.(\d{4})/i.exec(text);
+  return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : null;
+}
+
+/**
+ * Dzieli tekst na fragmenty, z których każdy dotyczy jednej pozycji.
+ * Gdy wyciąg ma kody ISIN (np. Pekao), fragment to tekst od ISIN do następnego ISIN; wtedy nie ma znaczenia,
+ * czy seria stoi przed liczbami czy po nich (zależy to od programu, z którego kopiowano tekst PDF).
+ * Bez ISIN fragment zaczyna się od serii i trwa do następnej serii.
+ */
+function records(text: string): { series: string; type: BondType; chunk: string }[] {
+  const isins = [...text.matchAll(ISIN)];
+  const out: { series: string; type: BondType; chunk: string }[] = [];
+  if (isins.length) {
+    isins.forEach((m, i) => {
+      const end = i + 1 < isins.length ? isins[i + 1].index! : text.length;
+      const part = text.slice(m.index! + m[0].length, end);
+      const sm = [...part.matchAll(SERIES)][0];
+      if (!sm) return;
+      // po ostatniej pozycji ucinamy stopkę (np. „Suma”)
+      const cut = i + 1 < isins.length ? part : part.split(/\n\s*Suma\b/i)[0];
+      out.push({ series: sm[0], type: sm[1] as BondType, chunk: cut.replace(sm[0], " ") });
+    });
+    return out;
+  }
+  const matches = [...text.matchAll(SERIES)];
+  matches.forEach((m, i) => {
+    const end = i + 1 < matches.length ? matches[i + 1].index! : text.length;
+    out.push({ series: m[0], type: m[1] as BondType, chunk: text.slice(m.index! + m[0].length, end) });
+  });
+  return out;
+}
+
 /** Wyszukuje w tekście wyciągu kolejne pozycje: seria, a po niej (do następnej serii) liczba sztuk i data wykupu. */
 export function parseBondStatement(text: string): { lots: StatementLot[]; errors: StatementError[] } {
   const lots: StatementLot[] = [];
   const errors: StatementError[] = [];
-  const matches = [...text.matchAll(SERIES)];
-  matches.forEach((m, i) => {
-    const series = m[0];
-    const type = m[1] as BondType;
-    const end = i + 1 < matches.length ? matches[i + 1].index! : text.length;
-    const chunk = text.slice(m.index! + series.length, end);
-    const snippet = (series + chunk).replace(/\s+/g, " ").trim().slice(0, 120);
+  for (const { series, type, chunk } of records(text)) {
+    const snippet = `${series} ${chunk}`.replace(/\s+/g, " ").trim().slice(0, 120);
     const date = findDate(chunk);
-    if (!date) return errors.push({ series, text: snippet, reason: "brak daty wykupu" });
-    const quantity = findQuantity(chunk.slice(0, date.index) + " " + chunk.slice(date.index + date.length));
-    if (!quantity) return errors.push({ series, text: snippet, reason: "brak liczby obligacji" });
+    if (!date) {
+      errors.push({ series, text: snippet, reason: "brak daty wykupu" });
+      continue;
+    }
+    const rest = chunk.slice(0, date.index) + " " + chunk.slice(date.index + date.length);
+    const quantity = findQuantity(rest);
+    if (!quantity) {
+      errors.push({ series, text: snippet, reason: "brak liczby obligacji" });
+      continue;
+    }
     const lot: StatementLot = { series, type, quantity, maturity: date.iso, purchaseDate: purchaseDateFromMaturity(type, date.iso) };
+    const value = findAmount(rest);
+    if (value !== null) lot.value = value;
     const expected = maturityFromSeries(series);
     if (expected && !date.iso.startsWith(expected)) lot.warning = `data wykupu ${date.iso} nie pasuje do serii (${expected})`;
     lots.push(lot);
-  });
+  }
   return { lots, errors };
 }
