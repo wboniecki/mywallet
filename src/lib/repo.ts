@@ -149,3 +149,34 @@ export function currenciesInUse(): string[] {
     .all() as { currency: string }[];
   return rows.map((r) => r.currency).filter((c) => c !== "PLN");
 }
+
+export type PortfolioRow = { id: number; name: string };
+
+export function listPortfolios(): PortfolioRow[] {
+  return getDb().prepare("SELECT id, name FROM portfolios ORDER BY name").all() as PortfolioRow[];
+}
+
+/** Klucz pozycji w portfelu: "kontoId:instrumentId". */
+export const positionKey = (accountId: number, instrumentId: number) => `${accountId}:${instrumentId}`;
+
+/** Pozycje przypisane do portfeli: portfolioId -> zbiór kluczy pozycji. */
+export function portfolioItems(): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  const rows = getDb().prepare("SELECT portfolio_id, account_id, instrument_id FROM portfolio_items").all() as {
+    portfolio_id: number;
+    account_id: number;
+    instrument_id: number;
+  }[];
+  for (const r of rows) {
+    if (!out.has(r.portfolio_id)) out.set(r.portfolio_id, new Set());
+    out.get(r.portfolio_id)!.add(positionKey(r.account_id, r.instrument_id));
+  }
+  return out;
+}
+
+/** Pary konto + instrument, na których są jakiekolwiek transakcje. */
+export function tradedPositions(): { account_id: number; instrument_id: number }[] {
+  return getDb()
+    .prepare("SELECT DISTINCT account_id, instrument_id FROM transactions WHERE instrument_id IS NOT NULL")
+    .all() as { account_id: number; instrument_id: number }[];
+}

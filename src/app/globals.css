@@ -121,3 +121,5 @@ label.check input { width: auto; margin-top: 2px; }
 .btn.small { padding: 4px 10px; font-size: 13px; }
 .btn.on { border-color: var(--accent); color: var(--accent); }
 .badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 11px; text-align: center; }
+.chips a.sub { font-size: 12px; padding: 3px 9px; }
+.chips a.add { border-style: dashed; color: var(--muted); }

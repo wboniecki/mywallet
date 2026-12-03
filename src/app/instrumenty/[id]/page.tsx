@@ -5,8 +5,9 @@ import TransactionsTable from "@/components/TransactionsTable";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { CURRENCIES, price } from "@/lib/format";
-import { InstrumentRow, bondRates, listAccounts, listTransactions, today } from "@/lib/repo";
-import { deleteInstrument, deletePrice, saveInstrument, savePrice } from "../../actions";
+import Link from "next/link";
+import { InstrumentRow, bondRates, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
+import { deleteInstrument, deletePrice, saveInstrument, saveInstrumentPortfolios, savePrice } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,13 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   }[];
   const txs = listTransactions().filter((t) => t.instrument_id === id);
   const used = txs.length;
+  const accounts = listAccounts();
+  const portfolios = listPortfolios();
+  const membership = portfolioItems();
+  const assignedAccounts = [...membership.values()].flatMap((set) =>
+    [...set].map((k) => k.split(":").map(Number)).filter(([, i]) => i === id).map(([a]) => a),
+  );
+  const posAccounts = accounts.filter((a) => txs.some((t) => t.account_id === a.id) || assignedAccounts.includes(a.id));
   const rates = bondRates().get(id) ?? {};
   const spec = inst.bond_type ? BOND_TYPES[inst.bond_type as BondType] : null;
   const periods = spec ? Math.ceil(spec.termMonths / spec.periodMonths) : 0;
@@ -45,8 +53,59 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
 
       <section className="panel scroll">
         <h2>Transakcje</h2>
-        <TransactionsTable txs={txs} accounts={listAccounts()} instruments={[inst]} hide={["instrument"]} empty="Brak transakcji na tym instrumencie." />
+        <TransactionsTable txs={txs} accounts={accounts} instruments={[inst]} hide={["instrument"]} empty="Brak transakcji na tym instrumencie." />
       </section>
+
+      {posAccounts.length > 0 && (
+        <section className="panel">
+          <h2>Portfele</h2>
+          {portfolios.length === 0 ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              Nie masz jeszcze własnych portfeli. <Link href="/portfele">Utwórz portfel</Link>
+            </p>
+          ) : (
+            <StatusForm action={saveInstrumentPortfolios} submit="Zapisz portfele" primary={false}>
+              <input type="hidden" name="instrument_id" value={id} />
+              {posAccounts.map((a) => (
+                <input key={a.id} type="hidden" name="scope" value={a.id} />
+              ))}
+              <div className="scroll" style={{ marginBottom: 12 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Portfel</th>
+                      {posAccounts.map((a) => (
+                        <th key={a.id}>{a.name}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {portfolios.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <Link href={`/portfele/${p.id}`}>{p.name}</Link>
+                        </td>
+                        {posAccounts.map((a) => (
+                          <td key={a.id}>
+                            <input
+                              type="checkbox"
+                              name="item"
+                              value={`${p.id}:${a.id}`}
+                              defaultChecked={membership.get(p.id)?.has(positionKey(a.id, id)) ?? false}
+                              aria-label={`${p.name}: ${inst.symbol} na ${a.name}`}
+                              style={{ width: "auto" }}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </StatusForm>
+          )}
+        </section>
+      )}
 
       <section className="panel">
         <h2>Dane instrumentu</h2>
