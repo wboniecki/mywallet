@@ -116,4 +116,8 @@ label.check input { width: auto; margin-top: 2px; }
 .dt tr.filters input, .dt tr.filters select { font-size: 13px; padding: 4px 6px; min-width: 90px; }
 .dt tr.filters .range { display: grid; gap: 4px; min-width: 130px; }
 .dt td.empty { padding: 20px; }
-.dt-info { margin-top: 8px; }
+
+.dt-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.btn.on { border-color: var(--accent); color: var(--accent); }
+.badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 11px; text-align: center; }

@@ -68,6 +68,7 @@ export default function DataTable({
     }
     return f;
   });
+  const [showFilters, setShowFilters] = useState(() => Object.keys(filters).length > 0);
   const [sort, setSort] = useState<string>(() => params.get(p("sort")) ?? defaultSort ?? "");
 
   function writeUrl(f: Filters, s: string) {
@@ -155,8 +156,27 @@ export default function DataTable({
 
   if (rows.length === 0) return <div className="empty">{empty}</div>;
 
+  const active = Object.keys(filters).length;
+
   return (
     <>
+      {hasFilters && (
+        <div className="dt-bar small">
+          <button type="button" className={`btn small ${showFilters ? "on" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+            {showFilters ? "Ukryj filtry" : "Filtry"}
+            {active > 0 && <span className="badge">{active}</span>}
+          </button>
+          {filtered && (
+            <span className="muted">
+              Pokazano {visible.length} z {rows.length}
+              {" · "}
+              <button type="button" className="link" onClick={clear}>
+                Wyczyść filtry
+              </button>
+            </span>
+          )}
+        </div>
+      )}
       <table className="dt">
         <thead>
           <tr>
@@ -178,7 +198,7 @@ export default function DataTable({
               );
             })}
           </tr>
-          {hasFilters && (
+          {hasFilters && showFilters && (
             <tr className="filters">
               {columns.map((c) => (
                 <th key={c.key}>
@@ -258,19 +278,6 @@ export default function DataTable({
           </tfoot>
         )}
       </table>
-      {(filtered || hasFilters) && (
-        <div className="dt-info muted small">
-          Pokazano {visible.length} z {rows.length}
-          {filtered && (
-            <>
-              {" · "}
-              <button type="button" className="link" onClick={clear}>
-                Wyczyść filtry
-              </button>
-            </>
-          )}
-        </div>
-      )}
     </>
   );
 }
