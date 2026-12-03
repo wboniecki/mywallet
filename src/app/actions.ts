@@ -13,6 +13,7 @@ import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType } from "@/lib/portfolio";
 import { listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
+import { parseBondStatement, statementDate, StatementError, StatementLot } from "@/lib/bondStatement";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
@@ -566,4 +567,125 @@ export async function saveInstrumentPortfolios(_: FormState, fd: FormData): Prom
   })();
   revalidateAll();
   return { ok: "Zapisano." };
+}
+
+// ---------- obligacje z wyciągu ----------
+
+/** Tekst z PDF (wyciąg z banku), strona po stronie. */
+async function pdfText(buf: ArrayBuffer): Promise<string> {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  const { text } = await extractText(pdf, { mergePages: true });
+  return text;
+}
+
+export type BondPreview = FormState & {
+  account?: string;
+  /** dzień, na który bank podał wartość obligacji */
+  asOf?: string | null;
+  lots?: (StatementLot & { duplicate: boolean })[];
+  errors?: StatementError[];
+  imported?: number;
+};
+
+const bondExternalId = (account: string, l: { series: string; purchaseDate: string }) => `wyciag:${account}:${l.series}:${l.purchaseDate}`;
+
+export async function previewBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
+  await requireAuth();
+  const account = str(fd, "account");
+  let text = String(fd.get("text") ?? "");
+  const file = fd.get("file");
+  if (file instanceof File && file.size > 0) {
+    try {
+      text = await pdfText(await file.arrayBuffer());
+    } catch (e) {
+      return { error: `Nie udało się odczytać PDF ${file.name}: ${(e as Error).message}` };
+    }
+  }
+  if (!account) return { error: "Podaj nazwę konta, np. Obligacje Pekao." };
+  if (!text.trim()) return { error: "Wybierz plik PDF z wyciągiem albo wklej jego tekst." };
+  const { lots, errors } = parseBondStatement(text);
+  if (!lots.length && !errors.length) return { error: "Nie znalazłem żadnej serii obligacji (np. EDO0335, COI1128) w tekście." };
+  const db = getDb();
+  const dupId = db.prepare("SELECT 1 FROM transactions WHERE external_id = ?");
+  // ręcznie wpisany zakup tej samej serii w tym samym dniu na tym koncie też traktujemy jako duplikat
+  const dupManual = db.prepare(
+    `SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = t.instrument_id
+     WHERE a.name = ? AND i.symbol = ? AND t.trade_date = ? AND t.type = 'BUY'`,
+  );
+  return {
+    account,
+    asOf: statementDate(text),
+    errors,
+    lots: lots.map((l) => ({
+      ...l,
+      duplicate: Boolean(dupId.get(bondExternalId(account, l)) || dupManual.get(account, l.series, l.purchaseDate)),
+    })),
+  };
+}
+
+export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPreview> {
+  await requireAuth();
+  const account = str(fd, "account");
+  const asOf = str(fd, "as_of");
+  const saveValues = str(fd, "save_values") === "1" && /^\d{4}-\d{2}-\d{2}$/.test(asOf);
+  let lots: StatementLot[];
+  try {
+    lots = JSON.parse(str(fd, "payload"));
+    if (!Array.isArray(lots)) throw new Error();
+  } catch {
+    return { error: "Nie udało się odczytać podglądu. Pokaż podgląd jeszcze raz." };
+  }
+  if (!account) return { error: "Brak nazwy konta." };
+  // wycena dotyczy wszystkich serii z wyciągu, także już zapisanych wcześniej
+  let allLots: StatementLot[] = lots;
+  try {
+    const all = JSON.parse(str(fd, "all") || "[]");
+    if (Array.isArray(all) && all.length) allLots = all;
+  } catch {
+    /* zostaje lista nowych partii */
+  }
+  let priced = 0;
+  const db = getDb();
+  const existing = db.prepare("SELECT currency FROM accounts WHERE name = ?").get(account) as { currency: string } | undefined;
+  if (existing && existing.currency !== "PLN") return { error: `Konto „${account}” ma walutę ${existing.currency}, obligacje są w PLN.` };
+  let imported = 0;
+  db.transaction(() => {
+    const accountId = ensureAccount(account, { currency: "PLN", trackCash: false });
+    if (!existing) db.prepare("UPDATE accounts SET kind = 'OBLIGACJE' WHERE id = ?").run(accountId);
+    const findInst = db.prepare("SELECT id FROM instruments WHERE symbol = ?");
+    const addInst = db.prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol, bond_type, nominal) VALUES(?, ?, 'BOND', 'PLN', NULL, ?, 100)");
+    const addTx = db.prepare(
+      `INSERT OR IGNORE INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, currency, note, source, external_id)
+       VALUES(?, ?, 'BUY', ?, ?, 100, 0, 'PLN', ?, 'wyciąg', ?)`,
+    );
+    for (const l of lots) {
+      if (!(l.type in BOND_TYPES) || !(l.quantity > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(l.purchaseDate)) continue;
+      let inst = (findInst.get(l.series) as { id: number } | undefined)?.id;
+      if (!inst) inst = Number(addInst.run(l.series, `Obligacje ${BOND_TYPES[l.type].label}`, l.type).lastInsertRowid);
+      imported += addTx.run(accountId, inst, l.purchaseDate, l.quantity, `z wyciągu, wykup ${l.maturity}`, bondExternalId(account, l)).changes;
+    }
+    if (saveValues) {
+      // wycena z wyciągu: wartość serii / liczba sztuk (zsumowane, gdyby seria wystąpiła kilka razy)
+      const per = new Map<string, { value: number; qty: number }>();
+      for (const l of allLots) {
+        if (l.value === undefined || !(l.quantity > 0)) continue;
+        const v = per.get(l.series) ?? { value: 0, qty: 0 };
+        per.set(l.series, { value: v.value + l.value, qty: v.qty + l.quantity });
+      }
+      const setPrice = db.prepare(
+        "INSERT INTO prices(instrument_id, date, close, source) VALUES(?,?,?,'wyciąg') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source",
+      );
+      for (const [series, v] of per) {
+        const inst = (findInst.get(series) as { id: number } | undefined)?.id;
+        if (inst) setPrice.run(inst, asOf, Math.round((v.value / v.qty) * 10000) / 10000);
+        priced++;
+      }
+    }
+  })();
+  revalidateAll();
+  return {
+    ok: `Dodano ${imported} partii obligacji na konto „${account}”.${saveValues ? ` Zapisano wycenę z wyciągu (${asOf}) dla ${priced} serii.` : ""}`,
+    imported,
+  };
 }

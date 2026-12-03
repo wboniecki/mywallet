@@ -24,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/instrumenty">Instrumenty</Link>
               <Link href="/konta">Konta</Link>
               <Link href="/import">Import XTB</Link>
+              <Link href="/obligacje">Obligacje</Link>
               <Link href="/dane">Kursy i kopie</Link>
             </nav>
             {authEnabled() && (
