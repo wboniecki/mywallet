@@ -8,7 +8,7 @@ import TransactionsTable from "@/components/TransactionsTable";
 import { ACCOUNT_KIND_LABEL, money } from "@/lib/format";
 import { computeCash } from "@/lib/portfolio";
 import { latestFx, listAccounts, listInstruments, listTransactions, toAccount, toTx, today } from "@/lib/repo";
-import { deleteAccount, deleteImported, saveAccount } from "../../actions";
+import { deleteAccount, deleteImported, saveAccount, setAccountBalance } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +57,26 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         <h2>Transakcje</h2>
         <TransactionsTable txs={txs} accounts={accounts} instruments={listInstruments()} hide={["konto"]} empty="Brak transakcji na tym koncie." />
       </section>
+
+      {a.track_cash ? (
+        <section className="panel">
+          <h2>Ustaw saldo</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Wpisz aktualne saldo z banku. Aplikacja zapisze korektę o różnicę względem salda wyliczonego na ten dzień, więc historia zostaje.
+          </p>
+          <StatusForm action={setAccountBalance} className="grid" submit="Ustaw saldo">
+            <input type="hidden" name="account_id" value={a.id} />
+            <label>
+              Saldo ({a.currency})
+              <input id={`balance-${a.id}`} name="balance" inputMode="decimal" defaultValue={c ? String(c.balance).replace(".", ",") : ""} required />
+            </label>
+            <label>
+              Na dzień
+              <input id={`balance-date-${a.id}`} name="date" type="date" defaultValue={today()} required />
+            </label>
+          </StatusForm>
+        </section>
+      ) : null}
 
       {a.track_cash ? (
         <section className="panel">

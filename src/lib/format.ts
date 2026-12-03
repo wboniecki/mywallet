@@ -59,6 +59,7 @@ export const ACCOUNT_KIND_LABEL: Record<string, string> = {
   IKE: "IKE",
   IKZE: "IKZE",
   OBLIGACJE: "Rejestr obligacji",
+  GOTOWKA: "Gotówka / oszczędności",
 };
 export const CURRENCIES = ["PLN", "USD", "EUR", "GBP", "CHF", "DKK", "SEK", "NOK", "CZK"];
 

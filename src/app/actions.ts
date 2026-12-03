@@ -72,19 +72,59 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
   const broker = str(fd, "broker") || null;
   const kind = str(fd, "kind") || "ZWYKLE";
   const currency = str(fd, "currency") || "PLN";
-  const trackCash = fd.get("track_cash") ? 1 : 0;
+  // konto gotówkowe zawsze śledzi saldo
+  const trackCash = fd.get("track_cash") || kind === "GOTOWKA" ? 1 : 0;
   if (!name) return { error: "Podaj nazwę konta." };
   if (!CURRENCIES.includes(currency)) return { error: "Nieobsługiwana waluta." };
+  const opening = parseNumber(fd.get("opening_balance"));
+  if (opening !== null && Number.isNaN(opening)) return { error: "Sprawdź saldo: użyj cyfr i przecinka." };
   const db = getDb();
+  let newId: number | null = null;
   try {
     if (id)
       db.prepare("UPDATE accounts SET name = ?, broker = ?, kind = ?, currency = ?, track_cash = ? WHERE id = ?").run(name, broker, kind, currency, trackCash, id);
-    else db.prepare("INSERT INTO accounts(name, broker, kind, currency, track_cash) VALUES(?, ?, ?, ?, ?)").run(name, broker, kind, currency, trackCash);
+    else
+      newId = Number(
+        db.prepare("INSERT INTO accounts(name, broker, kind, currency, track_cash) VALUES(?, ?, ?, ?, ?)").run(name, broker, kind, currency, trackCash)
+          .lastInsertRowid,
+      );
   } catch {
     return { error: "Konto o tej nazwie już istnieje." };
   }
+  if (newId && opening && trackCash) insertBalanceCorrection(newId, today(), opening, currency, "saldo początkowe");
   revalidateAll();
   return { ok: id ? "Zapisano zmiany." : `Dodano konto „${name}”.` };
+}
+
+function insertBalanceCorrection(accountId: number, date: string, diff: number, currency: string, note: string) {
+  const amount = Math.round(diff * 100) / 100;
+  getDb()
+    .prepare("INSERT INTO transactions(account_id, instrument_id, type, trade_date, amount, cash, currency, note) VALUES(?, NULL, 'OTHER', ?, ?, ?, ?, ?)")
+    .run(accountId, date, amount, amount, currency, note);
+}
+
+/** Ustawia saldo gotówki konta na dany dzień: zapisuje korektę o różnicę (historia salda zostaje). */
+export async function setAccountBalance(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const accountId = Number(str(fd, "account_id"));
+  const date = str(fd, "date");
+  const target = parseNumber(fd.get("balance"));
+  const acc = listAccounts().find((a) => a.id === accountId);
+  if (!acc) return { error: "Wybierz konto." };
+  if (!acc.track_cash) return { error: "To konto nie śledzi wolnych środków. Włącz to w ustawieniach konta." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Podaj datę." };
+  if (target === null || Number.isNaN(target)) return { error: "Podaj saldo (cyfry i przecinek)." };
+  const fxNow = new Map([...latestFx()].map(([c, v]) => [c, v.rate]));
+  const upTo = listTransactions()
+    .map(toTx)
+    .filter((t) => t.accountId === accountId && t.date <= date);
+  const current = computeCash(upTo, [toAccount(acc)], fxNow)[0]?.balance ?? 0;
+  const diff = Math.round((target - current) * 100) / 100;
+  const m = (n: number) => n.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (Math.abs(diff) < 0.005) return { ok: `Saldo na ${date} już wynosi ${m(target)} ${acc.currency}.` };
+  insertBalanceCorrection(accountId, date, diff, acc.currency, `korekta salda do ${m(target)} ${acc.currency}`);
+  revalidateAll();
+  return { ok: `Ustawiono saldo na ${date}: ${m(target)} ${acc.currency} (korekta ${diff > 0 ? "+" : ""}${m(diff)}).` };
 }
 
 export async function deleteAccount(fd: FormData) {
@@ -357,7 +397,7 @@ export async function resetDatabase(_: FormState, fd: FormData): Promise<FormSta
   }
   const db = getDb();
   db.transaction(() => {
-    for (const t of ["portfolio_items", "portfolios", "transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
+    for (const t of ["portfolio_cash", "portfolio_items", "portfolios", "transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
     db.prepare("DELETE FROM settings").run();
   })();
   revalidateAll();
@@ -571,13 +611,17 @@ export async function savePortfolioItems(_: FormState, fd: FormData): Promise<Fo
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM portfolios WHERE id = ?").get(id)) return { error: "Nie ma takiego portfela." };
   const items = parsePairs(fd, "item");
+  const cash = fd.getAll("cash").map(Number).filter((n) => Number.isInteger(n) && n > 0);
   db.transaction(() => {
     db.prepare("DELETE FROM portfolio_items WHERE portfolio_id = ?").run(id);
     const ins = db.prepare("INSERT OR IGNORE INTO portfolio_items(portfolio_id, account_id, instrument_id) VALUES(?, ?, ?)");
     for (const [acc, inst] of items) ins.run(id, acc, inst);
+    db.prepare("DELETE FROM portfolio_cash WHERE portfolio_id = ?").run(id);
+    const insCash = db.prepare("INSERT OR IGNORE INTO portfolio_cash(portfolio_id, account_id) VALUES(?, ?)");
+    for (const acc of cash) insCash.run(id, acc);
   })();
   revalidateAll();
-  return { ok: `Zapisano skład portfela (${items.length} poz.).` };
+  return { ok: `Zapisano skład portfela (${items.length} poz.${cash.length ? `, gotówka z ${cash.length} kont` : ""}).` };
 }
 
 /** Zapisuje przynależność pozycji jednego instrumentu do portfeli (zaznaczone "portfel:konto"). */
