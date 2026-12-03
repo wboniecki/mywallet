@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { migrate, openDb } from "@/lib/db";
 import { parseYahooChart, refreshQuotes } from "@/lib/quotes";
-import { currencyFromSymbol, normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
+import { currencyFromSymbol, normalizeQuoteSymbol, quoteLinks, toYahooSymbol } from "@/lib/symbols";
 
 describe("notowania Yahoo", () => {
   it("przelicza symbole na format Yahoo", () => {
@@ -118,5 +118,18 @@ describe("notowania Yahoo", () => {
       expect(urls).toHaveLength(1);
       expect(urls[0]).toContain("/chart/T?");
     });
+  });
+});
+
+
+describe("linki do notowań", () => {
+  it("buduje adresy Yahoo i TradingView", () => {
+    expect(quoteLinks("PKN.WA")).toEqual({
+      yahoo: "https://finance.yahoo.com/quote/PKN.WA",
+      tradingview: "https://www.tradingview.com/chart/?symbol=GPW%3APKN",
+    });
+    expect(quoteLinks("NVDA")?.tradingview).toBe("https://www.tradingview.com/chart/?symbol=NVDA");
+    expect(quoteLinks("VWCE.DE")?.tradingview).toBe("https://www.tradingview.com/chart/?symbol=XETR%3AVWCE");
+    expect(quoteLinks("")).toBeNull();
   });
 });

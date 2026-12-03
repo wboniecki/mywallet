@@ -69,3 +69,22 @@ export function currencyFromSymbol(symbol: string): string | null {
   const m = symbol.trim().toUpperCase().match(/\.([A-Z]{1,2})$/);
   return m ? SUFFIX_CCY[m[1]] ?? null : null;
 }
+
+// końcówka Yahoo -> giełda w TradingView
+const YAHOO_TO_TV: Record<string, string> = {
+  WA: "GPW", L: "LSE", DE: "XETR", F: "FWB", PA: "EURONEXT", AS: "EURONEXT", BR: "EURONEXT", LS: "EURONEXT", IR: "EURONEXT",
+  MI: "MIL", MC: "BME", HE: "OMXHEX", VI: "VIE", SW: "SIX", CO: "OMXCOP", ST: "OMXSTO", OL: "OSL", PR: "PSECZ",
+  TO: "TSX", HK: "HKEX", T: "TSE", AX: "ASX",
+};
+
+/** Linki do notowań instrumentu na podstawie symbolu Yahoo (np. PKN.WA, NVDA, VWCE.DE). */
+export function quoteLinks(yahooSymbol: string | null | undefined): { yahoo: string; tradingview: string } | null {
+  const s = yahooSymbol?.trim().toUpperCase();
+  if (!s) return null;
+  const m = s.match(/^(.+)\.([A-Z]{1,2})$/);
+  const tv = m ? (YAHOO_TO_TV[m[2]] ? `${YAHOO_TO_TV[m[2]]}:${m[1]}` : m[1]) : s;
+  return {
+    yahoo: `https://finance.yahoo.com/quote/${encodeURIComponent(s)}`,
+    tradingview: `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tv)}`,
+  };
+}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { KIND_LABEL, price } from "@/lib/format";
 import { latestPrices, listInstruments } from "@/lib/repo";
+import { quoteLinks } from "@/lib/symbols";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default function InstrumentsPage() {
                 <th>Notowania</th>
                 <th className="n">Ostatni kurs</th>
                 <th>Data</th>
+                <th>Linki</th>
               </tr>
             </thead>
             <tbody>
@@ -45,6 +47,22 @@ export default function InstrumentsPage() {
                     <td className="muted">{i.kind === "BOND" ? "wycena z oprocentowania" : i.quote_symbol || <span className="chip warn">brak symbolu</span>}</td>
                     <td className="n">{p ? price(p.close) : "–"}</td>
                     <td className="muted">{p?.date}</td>
+                    <td className="small">
+                      {(() => {
+                        const l = i.kind === "BOND" ? null : quoteLinks(i.quote_symbol);
+                        return l ? (
+                          <>
+                            <a href={l.tradingview} target="_blank" rel="noopener noreferrer">
+                              TradingView
+                            </a>
+                            {" · "}
+                            <a href={l.yahoo} target="_blank" rel="noopener noreferrer">
+                              Yahoo
+                            </a>
+                          </>
+                        ) : null;
+                      })()}
+                    </td>
                   </tr>
                 );
               })}
