@@ -106,3 +106,14 @@ label.check input { width: auto; margin-top: 2px; }
   .nav { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; }
   .nav a { white-space: nowrap; }
 }
+
+/* Tabela z filtrami i sortowaniem (DataTable) */
+.dt th button.sort { border: none; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; display: inline-flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
+.dt th button.sort:hover, .dt th button.sort.asc, .dt th button.sort.desc { color: var(--fg); }
+.dt th .arrow { font-size: 10px; opacity: 0.35; }
+.dt th button.sort.asc .arrow, .dt th button.sort.desc .arrow { opacity: 1; color: var(--accent); }
+.dt tr.filters th { padding-top: 0; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.dt tr.filters input, .dt tr.filters select { font-size: 13px; padding: 4px 6px; min-width: 90px; }
+.dt tr.filters .range { display: grid; gap: 4px; min-width: 130px; }
+.dt td.empty { padding: 20px; }
+.dt-info { margin-top: 8px; }
