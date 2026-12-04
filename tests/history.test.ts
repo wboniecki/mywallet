@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import { computeValueSeries, HistoryInput, PricePoint } from "@/lib/history";
+import { parseYahooHistory } from "@/lib/marketHistory";
+import { Instrument, Tx } from "@/lib/portfolio";
+
+const inst = (id: number, symbol: string, currency = "PLN", kind: Instrument["kind"] = "STOCK"): Instrument => ({
+  id,
+  symbol,
+  name: null,
+  kind,
+  currency,
+  bondType: kind === "BOND" ? symbol.slice(0, 3) : null,
+  nominal: kind === "BOND" ? 100 : null,
+});
+
+let nextId = 1;
+const tx = (p: Partial<Tx> & Pick<Tx, "type" | "date">): Tx => ({
+  id: nextId++,
+  accountId: 1,
+  instrumentId: null,
+  quantity: 0,
+  price: 0,
+  fee: 0,
+  amount: null,
+  tax: 0,
+  currency: "PLN",
+  fxRate: null,
+  ...p,
+});
+
+const base = (over: Partial<HistoryInput>): HistoryInput => ({
+  transactions: [],
+  instruments: new Map([[1, inst(1, "PKN")]]),
+  accounts: [
+    { id: 1, name: "XTB_PLN", currency: "PLN", trackCash: true },
+    { id: 2, name: "Inne", currency: "PLN", trackCash: false },
+  ],
+  prices: new Map(),
+  fx: new Map(),
+  fxNow: new Map(),
+  bondRates: new Map(),
+  to: "2024-01-05",
+  ...over,
+});
+
+const all = { position: () => true, cash: () => true };
+const byDate = (s: ReturnType<typeof computeValueSeries>) => new Map(s.map((p) => [p.date, p]));
+
+describe("wartość w czasie", () => {
+  it("wpłata, zakup i zmiana kursu: wkład się nie zmienia, wartość tak", () => {
+    const prices: PricePoint[] = [
+      { date: "2024-01-02", close: 50 },
+      { date: "2024-01-03", close: 55 },
+      { date: "2024-01-05", close: 60 },
+    ];
+    const s = computeValueSeries(
+      base({
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 1000 }),
+          tx({ type: "BUY", date: "2024-01-02", instrumentId: 1, quantity: 10, price: 50 }),
+        ],
+        prices: new Map([[1, prices]]),
+      }),
+      all,
+    );
+    const d = byDate(s);
+    expect(s[0].date).toBe("2024-01-01");
+    expect(s.at(-1)!.date).toBe("2024-01-05");
+    expect(d.get("2024-01-01")).toMatchObject({ value: 1000, invested: 1000 });
+    expect(d.get("2024-01-02")).toMatchObject({ value: 1000, invested: 1000 });
+    expect(d.get("2024-01-04")).toMatchObject({ value: 1050, invested: 1000 }); // weekend/brak notowania: ostatni kurs
+    expect(d.get("2024-01-05")!.value).toBe(1100);
+    expect(d.get("2024-01-05")!.twr).toBeCloseTo(1.1, 6);
+  });
+
+  it("konto bez śledzenia gotówki: zakup jest wkładem, sprzedaż go zmniejsza", () => {
+    const s = computeValueSeries(
+      base({
+        transactions: [
+          tx({ type: "BUY", date: "2024-01-01", accountId: 2, instrumentId: 1, quantity: 10, price: 50, fee: 1 }),
+          tx({ type: "SELL", date: "2024-01-03", accountId: 2, instrumentId: 1, quantity: 5, price: 60 }),
+        ],
+        prices: new Map([[1, [{ date: "2024-01-01", close: 50 }, { date: "2024-01-03", close: 60 }]]]),
+      }),
+      all,
+    );
+    const d = byDate(s);
+    expect(d.get("2024-01-01")).toMatchObject({ invested: 501, value: 500 });
+    expect(d.get("2024-01-03")).toMatchObject({ invested: 201, value: 300 });
+    // zwrot: 500 -> 600 przed sprzedażą, sprzedaż nie zmienia stopy zwrotu
+    expect(d.get("2024-01-03")!.twr).toBeCloseTo(1.2, 6);
+  });
+
+  it("własny portfel bez gotówki: dywidenda wypływa z portfela", () => {
+    const s = computeValueSeries(
+      base({
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 1000 }),
+          tx({ type: "BUY", date: "2024-01-01", instrumentId: 1, quantity: 10, price: 50 }),
+          tx({ type: "DIVIDEND", date: "2024-01-04", instrumentId: 1, amount: 20, tax: 3.8 }),
+        ],
+        prices: new Map([[1, [{ date: "2024-01-01", close: 50 }]]]),
+      }),
+      { position: () => true, cash: () => false },
+    );
+    const d = byDate(s);
+    expect(d.get("2024-01-01")).toMatchObject({ value: 500, invested: 500 });
+    expect(d.get("2024-01-04")).toMatchObject({ value: 500, invested: 483.8 });
+    expect(d.get("2024-01-04")!.twr).toBeCloseTo(1.0324, 4);
+  });
+
+  it("gotówka bez części pozycji: zakup pozycji spoza portfela to wypływ", () => {
+    const s = computeValueSeries(
+      base({
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 1000 }),
+          tx({ type: "BUY", date: "2024-01-02", instrumentId: 1, quantity: 10, price: 50 }),
+        ],
+      }),
+      { position: () => false, cash: () => true },
+    );
+    expect(byDate(s).get("2024-01-02")).toMatchObject({ value: 500, invested: 500 });
+  });
+
+  it("akcja w USD wyceniana po kursie NBP z danego dnia", () => {
+    const s = computeValueSeries(
+      base({
+        instruments: new Map([[1, inst(1, "NVDA", "USD")]]),
+        transactions: [tx({ type: "BUY", date: "2024-01-02", accountId: 2, instrumentId: 1, quantity: 2, price: 100, currency: "USD", fxRate: 4 })],
+        prices: new Map([[1, [{ date: "2024-01-02", close: 100 }]]]),
+        fx: new Map([["USD", [{ date: "2024-01-02", close: 4 }, { date: "2024-01-04", close: 4.2 }]]]),
+      }),
+      all,
+    );
+    const d = byDate(s);
+    expect(d.get("2024-01-02")).toMatchObject({ value: 800, invested: 800 });
+    expect(d.get("2024-01-05")).toMatchObject({ value: 840, invested: 800 });
+  });
+
+  it("korekta salda konta oszczędnościowego liczy się jako wkład, odsetki XTB nie", () => {
+    const s = computeValueSeries(
+      base({
+        accounts: [
+          { id: 1, name: "XTB_PLN", currency: "PLN", trackCash: true },
+          { id: 3, name: "Konto oszcz.", currency: "PLN", trackCash: true, kind: "GOTOWKA" },
+        ],
+        transactions: [
+          tx({ type: "OTHER", date: "2024-01-01", accountId: 3, amount: 5000, cash: 5000 }),
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 100 }),
+          tx({ type: "INTEREST", date: "2024-01-03", amount: 1 }),
+        ],
+      }),
+      all,
+    );
+    expect(s.at(-1)).toMatchObject({ value: 5101, invested: 5100 });
+  });
+
+  it("brak transakcji = pusta seria", () => {
+    expect(computeValueSeries(base({}), all)).toEqual([]);
+  });
+});
+
+describe("historia z Yahoo", () => {
+  it("odczytuje dzienne zamknięcia i przelicza pensy na funty", () => {
+    const h = parseYahooHistory({
+      chart: {
+        result: [
+          {
+            meta: { currency: "GBp", exchangeTimezoneName: "Europe/London" },
+            timestamp: [1704186000, 1704272400, 1704358800],
+            indicators: { quote: [{ close: [1000, null, 1100] }] },
+          },
+        ],
+      },
+    });
+    expect(h).toEqual({
+      currency: "GBP",
+      points: [
+        { date: "2024-01-02", close: 10 },
+        { date: "2024-01-04", close: 11 },
+      ],
+    });
+  });
+});

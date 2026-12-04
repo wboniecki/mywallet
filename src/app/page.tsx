@@ -1,8 +1,10 @@
 import Link from "next/link";
 import DataTable, { Column, Row } from "@/components/DataTable";
+import ValueChart from "@/components/ValueChart";
 import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
+import { valueSeries } from "@/lib/series";
 import { latestFx, listAccounts, listInstruments, listPortfolios, loadPortfolioInput, portfolioCash, portfolioItems, positionKey } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +63,10 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const open = all.filter((p) => p.quantity > 0).sort((a, b) => (b.valuePln ?? b.costPln) - (a.valuePln ?? a.costPln));
   const closed = all.filter((p) => p.quantity === 0);
   const fx = latestFx();
+  const series = valueSeries({
+    position: (a, i) => (accountFilter === null || a === accountFilter) && inPortfolio(a, i),
+    cash: (a) => (accountFilter === null || a === accountFilter) && (cashMembers === null || cashMembers.has(a)),
+  });
 
   const byKind = new Map<string, number>();
   for (const p of open) {
@@ -291,6 +297,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <Link href="/instrumenty">Instrumenty</Link> lub odśwież notowania w <Link href="/dane">Kursy i kopie</Link>.
         </div>
       )}
+
+      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} />}
 
       <section className="panel scroll">
         <h2>Otwarte pozycje{cash.length > 0 ? " i gotówka" : ""}</h2>

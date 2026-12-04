@@ -361,7 +361,7 @@ export async function refreshNow(): Promise<FormState> {
   await requireAuth();
   const r = await refreshMarketData();
   revalidateAll();
-  const msg = `Zaktualizowano notowania: ${r.quotes}, uzupełnione kursy walut transakcji: ${r.fxFilled}.`;
+  const msg = `Zaktualizowano notowania: ${r.quotes}, uzupełnione kursy walut transakcji: ${r.fxFilled}, zapisane punkty historii: ${r.historyPoints ?? 0}.`;
   return r.errors.length ? { error: `${msg} Problemy: ${r.errors.join("; ")}` } : { ok: msg };
 }
 

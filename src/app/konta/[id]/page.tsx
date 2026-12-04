@@ -5,8 +5,10 @@ import CashOpForm from "@/components/CashOpForm";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import StatusForm from "@/components/StatusForm";
 import TransactionsTable from "@/components/TransactionsTable";
+import ValueChart from "@/components/ValueChart";
 import { ACCOUNT_KIND_LABEL, money } from "@/lib/format";
 import { computeCash } from "@/lib/portfolio";
+import { valueSeries } from "@/lib/series";
 import { latestFx, listAccounts, listInstruments, listTransactions, toAccount, toTx, today } from "@/lib/repo";
 import { deleteAccount, deleteImported, saveAccount, setAccountBalance } from "../../actions";
 
@@ -22,6 +24,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
   const xtb = txs.filter((t) => t.source === "xtb").length;
   const fx = new Map([...latestFx()].map(([c, v]) => [c, v.rate]));
   const c = computeCash(all.map(toTx), [toAccount(a)], fx).find((x) => x.accountId === id);
+  const series = valueSeries({ position: (acc) => acc === id, cash: (acc) => acc === id });
 
   return (
     <>
@@ -52,6 +55,8 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           </div>
         </section>
       )}
+
+      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} />}
 
       <section className="panel scroll">
         <h2>Transakcje</h2>

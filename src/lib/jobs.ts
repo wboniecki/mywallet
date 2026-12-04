@@ -1,24 +1,30 @@
 // Dzienne zadania w tle: kursy NBP, notowania, kopia bazy.
 import { backupNow } from "./backup";
 import { getSetting, setSetting } from "./db";
-import { fillMissingTransactionFx, refreshCurrentFx } from "./nbp";
+import { syncFxHistory, syncPriceHistory } from "./marketHistory";
+import { fillMissingTransactionFx } from "./nbp";
 import { refreshQuotes } from "./quotes";
 import { currenciesInUse, today } from "./repo";
 
-export type RefreshResult = { at: string; quotes: number; fxFilled: number; errors: string[] };
+export type RefreshResult = { at: string; quotes: number; fxFilled: number; historyPoints?: number; errors: string[] };
 
 export async function refreshMarketData(): Promise<RefreshResult> {
   const errors: string[] = [];
-  errors.push(...(await refreshCurrentFx(currenciesInUse())));
+  // historia kursów walut (przy pierwszym uruchomieniu od najstarszej transakcji, potem tylko brakujące dni)
+  const fxh = await syncFxHistory(currenciesInUse());
+  errors.push(...fxh.errors);
   let fxFilled = 0;
   try {
     fxFilled = await fillMissingTransactionFx();
   } catch (e) {
     errors.push(`Kursy transakcji: ${(e as Error).message}`);
   }
+  // historia notowań do wykresów, potem bieżący kurs
+  const ph = await syncPriceHistory();
+  errors.push(...ph.errors);
   const q = await refreshQuotes();
   errors.push(...q.errors);
-  const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, errors };
+  const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, historyPoints: ph.points + fxh.points, errors };
   setSetting("last_refresh", JSON.stringify(result));
   return result;
 }

@@ -137,3 +137,16 @@ label.check input { width: auto; margin-top: 2px; }
   .nav .menu[open] { display: flex; align-items: center; }
   .nav .menu-items { position: static; display: flex; padding: 0; border: none; box-shadow: none; background: none; min-width: 0; }
 }
+
+/* Wykresy (ValueChart, PriceChart) */
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.chart-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-width: 100%; flex-wrap: wrap; }
+.tabs button { border: none; border-radius: 0; padding: 4px 10px; font-size: 13px; background: var(--surface); color: var(--fg); }
+.tabs button + button { border-left: 1px solid var(--line); }
+.tabs button.on { background: var(--accent); color: var(--accent-fg); }
+.chart-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; margin: 10px 0 4px; font-variant-numeric: tabular-nums; min-height: 20px; }
+.chart-legend .sw { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 2px; border-top: 2px solid var(--accent); }
+.chart-legend .sw.dash { border-top: 1px dashed var(--muted); }
+.chart-box { height: 300px; width: 100%; }
+@media (max-width: 700px) { .chart-box { height: 240px; } }
