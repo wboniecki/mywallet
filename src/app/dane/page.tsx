@@ -3,6 +3,7 @@ import { BACKUP_DIR, listBackups } from "@/lib/backup";
 import { DB_PATH, getSetting } from "@/lib/db";
 import { price } from "@/lib/format";
 import { latestFx } from "@/lib/repo";
+import { priceHistoryStart } from "@/lib/series";
 import { backupAction, refreshNow, resetDatabase } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,7 @@ export default function DataPage() {
   const last = getSetting("last_refresh");
   const info = last ? (JSON.parse(last) as { at: string; quotes: number; errors: string[] }) : null;
   const fx = latestFx();
+  const historyStart = priceHistoryStart();
   const backups = listBackups();
   const hour = process.env.DAILY_JOB_HOUR || "18";
   return (
@@ -20,11 +22,13 @@ export default function DataPage() {
         <h2>Notowania i kursy walut</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
           Odświeżane automatycznie codziennie po {hour}:00. Notowania z Yahoo Finance, kursy walut ze średnich NBP. Kurs wpisany ręcznie nie jest
-          nadpisywany.
+          nadpisywany. Za pierwszym razem pobierana jest też historia notowań i kursów od najstarszej transakcji (do wykresów), co może
+          potrwać kilkadziesiąt sekund; później dopisywane są tylko brakujące dni.
         </p>
         {info && (
           <p className="small">
             Ostatnio: {new Date(info.at).toLocaleString("pl-PL")}, notowań: {info.quotes}
+            {historyStart && <>, historia notowań od {historyStart}</>}
             {info.errors.length > 0 && <span className="chip warn">problemy: {info.errors.length}</span>}
           </p>
         )}

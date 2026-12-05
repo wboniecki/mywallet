@@ -2,12 +2,14 @@ import { notFound } from "next/navigation";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import StatusForm from "@/components/StatusForm";
 import TransactionsTable from "@/components/TransactionsTable";
+import PriceChart, { TradeMark } from "@/components/PriceChart";
+import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
 import { quoteLinks } from "@/lib/symbols";
-import { InstrumentRow, bondRates, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
+import { InstrumentRow, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import { deleteInstrument, deletePrice, saveInstrument, saveInstrumentPortfolios, savePrice } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +26,19 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   }[];
   const txs = listTransactions().filter((t) => t.instrument_id === id);
   const used = txs.length;
+  const history =
+    inst.kind === "BOND"
+      ? []
+      : (db.prepare("SELECT date, close FROM prices WHERE instrument_id = ? ORDER BY date").all(id) as { date: string; close: number }[]).map(
+          (p): [string, number] => [p.date, p.close],
+        );
+  const marks: TradeMark[] = txs
+    .filter((t) => t.type === "BUY" || t.type === "SELL")
+    .map((t) => ({ date: t.trade_date, type: t.type as "BUY" | "SELL", quantity: t.quantity, price: t.price }));
+  // średnia cena zakupu otwartych pozycji (wszystkie konta), w walucie instrumentu
+  const open = history.length > 1 ? computePositions(loadPortfolioInput()).filter((p) => p.instrumentId === id && p.quantity > 0) : [];
+  const openQty = open.reduce((s, p) => s + p.quantity, 0);
+  const avgPrice = open.length && open.every((p) => p.costCur !== null) && openQty > 0 ? open.reduce((s, p) => s + (p.costCur ?? 0), 0) / openQty : null;
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
   const accounts = listAccounts();
   const portfolios = listPortfolios();
@@ -64,6 +79,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
           {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
         </div>
       </div>
+
+      {history.length > 1 && <PriceChart points={history} trades={marks} avgPrice={avgPrice} currency={inst.currency} />}
 
       <section className="panel scroll">
         <h2>Transakcje</h2>

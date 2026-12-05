@@ -9,6 +9,7 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
 - **Pozycje**: ilość, średnia cena, koszt i wartość w PLN, wynik w zł i %, dywidendy, udział w portfelu; filtr po kontach; zamknięte pozycje z wynikiem zrealizowanym.
 - **Waluty**: koszt w PLN po kursie średnim NBP z dnia roboczego poprzedzającego transakcję (jak przy PIT-38), wycena po najnowszym kursie NBP.
 - **Notowania**: codziennie z Yahoo Finance (symbole jak na finance.yahoo.com: `PKN.WA`, `NVDA`, `VWCE.DE`, `VUSA.L`; styl XTB `NVDA.US`, `PKN.PL` jest przeliczany automatycznie), z możliwością ręcznego kursu. stooq.pl od 2026 r. blokuje automatyczne pobieranie.
+- **Wykresy w czasie**: wartość portfela (całego, własnego portfela, konta) dzień po dniu z linią wkładu własnego i zakładką stopy zwrotu ważonej czasem (TWR); kurs instrumentu ze znacznikami kupna/sprzedaży i średnią ceną. Historia notowań (Yahoo) i kursów walut (NBP) jest pobierana od najstarszej transakcji, potem dopisywana codziennie. Wykresy: [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache 2.0, z logo TradingView).
 - **Obligacje skarbowe** (OTS, ROR, DOR, TOS, COI, EDO, ROS, ROD): seria rozpoznawana z symbolu (np. `EDO0935`), wycena szacunkowa z oprocentowania w kolejnych okresach (kapitalizacja dla TOS/EDO/ROS/ROD, odsetki wypłacane dla COI/ROR/DOR/OTS). Wartość brutto, bez podatku i opłaty za przedterminowy wykup. Partie rozliczane FIFO.
 - **Konta i gotówka**: konto ma walutę i może śledzić wolne środki (wpłaty, wypłaty, kupno, sprzedaż, dywidendy, odsetki, opłaty). Gotówka jest przeliczana na PLN po kursie NBP i wliczana do wartości portfela.
 - **Import z XTB**: pliki z xStation (Historia konta → eksport do Excela), po jednym na rachunek walutowy; każdy trafia na konto z walutą w nazwie (np. `XTB_USD`). Podgląd przed zapisem, sprawdzenie liczby sztuk i salda gotówki z raportem XTB. Import przyrostowy: kolejny plik dodaje tylko nowe operacje, nie zmienia zapisanych instrumentów. Przy zmianie logiki importu: *Konta → Usuń operacje z importu XTB* (po kopii bazy) i import od nowa.
@@ -69,6 +70,7 @@ Struktura:
 - `src/lib/bonds.ts` – wycena obligacji skarbowych,
 - `src/lib/xtb.ts` – parser eksportu XTB,
 - `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania Yahoo,
+- `src/lib/marketHistory.ts`, `src/lib/history.ts`, `src/lib/series.ts` – historia notowań i kursów, wartość portfela w czasie,
 - `src/lib/db.ts` – SQLite i migracje schematu (dopisuj nowe na końcu listy),
 - `src/app` – ekrany (Next.js App Router, akcje serwera w `actions.ts`).
 
