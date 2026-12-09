@@ -233,6 +233,21 @@ const MIGRATIONS: Migration[] = [
     PRIMARY KEY (instrument_id, kind)
   );
   `,
+  // 12: terminy raportów i dywidend spółek GPW (strefainwestorow.pl), dopasowanie do instrumentów po tickerze
+  `
+  CREATE TABLE company_events (
+    ticker TEXT NOT NULL,
+    isin TEXT,
+    kind TEXT NOT NULL,
+    date TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (kind, ticker, date, detail)
+  );
+  CREATE INDEX company_events_date ON company_events(date);
+  `,
+  // 13: ISIN instrumentu (dla GPW uzupełniany z terminów strefainwestorow.pl albo wpisany ręcznie)
+  `ALTER TABLE instruments ADD COLUMN isin TEXT;`,
 ];
 
 declare global {
