@@ -238,7 +238,9 @@ export function computePositions(input: PortfolioInput): Position[] {
         const bt = (inst.bondType as BondType | null) ?? detectBondType(inst.symbol);
         const rates = input.bondRates.get(inst.id) ?? {};
         const manual = input.lastPrices.get(inst.id);
-        if (manual) {
+        // gdy znamy jakiekolwiek oprocentowanie, liczymy z niego (brakujące okresy po ostatniej stawce, z ostrzeżeniem);
+        // wycena z wyciągu / ręczna tylko dla serii bez oprocentowania
+        if (manual && (!bt || Object.keys(rates).length === 0)) {
           pos.lastPrice = manual.close;
           pos.lastPriceDate = manual.date;
           pos.valuePln = manual.close * pos.quantity;

@@ -189,6 +189,18 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                 Wartość nominalna
                 <input id="nominal" name="nominal" defaultValue={String(inst.nominal ?? 100).replace(".", ",")} inputMode="decimal" />
               </label>
+              {spec && ["EDO", "COI", "ROS", "ROD", "DOR"].includes(inst.bond_type ?? "") && (
+                <label>
+                  Marża (%)
+                  <input
+                    id="bond_margin"
+                    name="bond_margin"
+                    inputMode="decimal"
+                    placeholder="np. 2"
+                    defaultValue={inst.bond_margin != null ? String(inst.bond_margin).replace(".", ",") : ""}
+                  />
+                </label>
+              )}
               {spec && (
                 <fieldset className="span-all grid" style={{ border: "1px dashed var(--line)", borderRadius: 8, padding: 12, margin: 0 }}>
                   <legend className="small muted">
@@ -216,7 +228,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
       </section>
 
       <section className="panel">
-        <h2>{inst.kind === "BOND" ? "Ręczna wycena (zastępuje szacunek)" : "Kurs"}</h2>
+        <h2>{inst.kind === "BOND" ? "Wycena z wyciągu lub ręczna (używana, gdy seria nie ma oprocentowania)" : "Kurs"}</h2>
         <StatusForm action={savePrice} className="grid" submit="Zapisz kurs">
           <input type="hidden" name="id" value={id} />
           <label>

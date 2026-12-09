@@ -178,8 +178,11 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
     return { error: "Instrument o tym symbolu już istnieje." };
   }
 
-  // oprocentowanie obligacji: pola rate_1, rate_2, ...
+  // oprocentowanie obligacji: pola rate_1, rate_2, ... oraz marża
   if (kind === "BOND") {
+    const margin = parseNumber(fd.get("bond_margin"));
+    if (margin !== null && (Number.isNaN(margin) || margin < 0 || margin > 10)) return { error: "Nieprawidłowa marża." };
+    db.prepare("UPDATE instruments SET bond_margin = ? WHERE id = ?").run(margin, id);
     const del = db.prepare("DELETE FROM bond_rates WHERE instrument_id = ? AND period_no = ?");
     const ins = db.prepare(
       "INSERT INTO bond_rates(instrument_id, period_no, rate) VALUES(?,?,?) ON CONFLICT(instrument_id, period_no) DO UPDATE SET rate = excluded.rate",

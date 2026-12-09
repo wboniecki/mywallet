@@ -179,6 +179,8 @@ const MIGRATIONS: Migration[] = [
     PRIMARY KEY (portfolio_id, account_id)
   );
   `,
+  // 7: marża obligacji indeksowanych inflacją (EDO, COI, ROS, ROD) i DOR, do wyliczania kolejnych okresów
+  `ALTER TABLE instruments ADD COLUMN bond_margin REAL;`,
 ];
 
 declare global {

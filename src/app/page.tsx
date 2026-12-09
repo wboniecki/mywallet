@@ -5,6 +5,7 @@ import { BOND_TYPES, BondType } from "@/lib/bonds";
 import { KIND_LABEL, money, pct, price, qty, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
 import { valueSeries } from "@/lib/series";
+import { loadBondWarnings } from "@/lib/bondChecks";
 import { latestFx, listAccounts, listInstruments, listPortfolios, loadPortfolioInput, portfolioCash, portfolioItems, positionKey } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +64,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const open = all.filter((p) => p.quantity > 0).sort((a, b) => (b.valuePln ?? b.costPln) - (a.valuePln ?? a.costPln));
   const closed = all.filter((p) => p.quantity === 0);
   const fx = latestFx();
+  const bondIssues = loadBondWarnings(all, input);
   const series = valueSeries({
     position: (a, i) => (accountFilter === null || a === accountFilter) && inPortfolio(a, i),
     cash: (a) => (accountFilter === null || a === accountFilter) && (cashMembers === null || cashMembers.has(a)),
@@ -290,6 +292,19 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           </div>
         </div>
       </section>
+
+      {bondIssues.length > 0 && (
+        <div className="note warn">
+          <b>Oprocentowanie obligacji do sprawdzenia</b>
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+            {bondIssues.map((w, i) => (
+              <li key={i}>
+                <Link href={`/instrumenty/${w.instrumentId}`}>{w.symbol}</Link>: {w.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {summary.positionsWithoutPrice > 0 && (
         <div className="note warn">
