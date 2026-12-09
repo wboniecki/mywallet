@@ -40,6 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/portfele">Portfele</Link>
               <Link href="/transakcje">Transakcje</Link>
               <Link href="/instrumenty">Instrumenty</Link>
+              <Link href="/obserwowane">Obserwowane</Link>
               <Link href="/konta">Konta</Link>
               <NavMenu
                 label="Import"

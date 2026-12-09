@@ -95,7 +95,10 @@ export function averagePrices(positions: Position[]): Map<number, number> {
   return out;
 }
 
-/** Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach. */
+/**
+ * Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach,
+ * oraz dla obserwowanych instrumentów (tylko długi dołek: bez pozycji nie ma średniej ceny zakupu).
+ */
 export function builtinConditions(
   positions: Position[],
   instruments: Map<number, Instrument>,
@@ -103,10 +106,13 @@ export function builtinConditions(
   s: AlertSettings,
   /** wyłączone dla instrumentu, klucze "drawdown:ID" / "below_avg:ID" */
   muted: Set<string> = new Set(),
+  /** obserwowane instrumenty (id) */
+  watched: Set<number> = new Set(),
 ): AlertCondition[] {
   const agg = aggregate(positions);
   const out: AlertCondition[] = [];
-  for (const [id, a] of agg) {
+  for (const id of new Set([...agg.keys(), ...watched])) {
+    const a = agg.get(id);
     const inst = instruments.get(id);
     if (!inst || inst.kind === "BOND") continue;
     const pts = prices.get(id) ?? [];
@@ -127,7 +133,7 @@ export function builtinConditions(
         });
       }
     }
-    if (s.belowAvgOn && !muted.has(`below_avg:${id}`) && a.costKnown && a.qty > 0 && a.firstLot) {
+    if (s.belowAvgOn && !muted.has(`below_avg:${id}`) && a && a.costKnown && a.qty > 0 && a.firstLot) {
       const avg = a.costCur / a.qty;
       const since = belowSince(pts, avg, a.firstLot);
       const days = since ? daysBetween(since, last.date) : 0;

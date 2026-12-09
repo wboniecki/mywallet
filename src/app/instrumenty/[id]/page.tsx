@@ -25,6 +25,7 @@ import {
   saveInstrument,
   saveInstrumentPortfolios,
   savePrice,
+  setWatchedAction,
   toggleAlertRuleAction,
 } from "../../actions";
 
@@ -106,6 +107,15 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
             <a className="btn small" href={strefa} target="_blank" rel="noopener noreferrer">
               Strefa Inwestorów ↗
             </a>
+          )}
+          {inst.kind !== "BOND" && (
+            <form action={setWatchedAction}>
+              <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="on" value={inst.watched ? "0" : "1"} />
+              <button className={`btn small ${inst.watched ? "" : "primary"}`} title={inst.watched ? "Usuń z listy obserwowanych" : "Dodaj do listy obserwowanych"}>
+                {inst.watched ? "★ Obserwujesz · przestań" : "☆ Obserwuj"}
+              </button>
+            </form>
           )}
           {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
         </div>

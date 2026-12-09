@@ -248,6 +248,8 @@ const MIGRATIONS: Migration[] = [
   `,
   // 13: ISIN instrumentu (dla GPW uzupełniany z terminów strefainwestorow.pl albo wpisany ręcznie)
   `ALTER TABLE instruments ADD COLUMN isin TEXT;`,
+  // 14: lista obserwowanych (instrumenty śledzone bez pozycji w portfelu: kursy i alerty)
+  `ALTER TABLE instruments ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 declare global {

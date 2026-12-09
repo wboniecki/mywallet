@@ -5,12 +5,20 @@ import { toYahooSymbol } from "./symbols";
 
 export { toYahooSymbol };
 
-export type Quote = { date: string; close: number; currency: string | null };
+export type Quote = { date: string; close: number; currency: string | null; name?: string | null; instrumentType?: string | null };
 
 type ChartResponse = {
   chart?: {
     result?: {
-      meta?: { regularMarketPrice?: number; regularMarketTime?: number; currency?: string; exchangeTimezoneName?: string };
+      meta?: {
+        regularMarketPrice?: number;
+        regularMarketTime?: number;
+        currency?: string;
+        exchangeTimezoneName?: string;
+        longName?: string;
+        shortName?: string;
+        instrumentType?: string;
+      };
       timestamp?: number[];
       indicators?: { quote?: { close?: (number | null)[] }[] };
     }[];
@@ -54,7 +62,13 @@ export function parseYahooChart(json: ChartResponse): Quote | null {
     close = close / 100;
     currency = "GBP";
   }
-  return { date: dateInZone(time, meta.exchangeTimezoneName), close, currency };
+  return {
+    date: dateInZone(time, meta.exchangeTimezoneName),
+    close,
+    currency,
+    ...(meta.longName || meta.shortName ? { name: meta.longName || meta.shortName } : {}),
+    ...(meta.instrumentType ? { instrumentType: meta.instrumentType } : {}),
+  };
 }
 
 export async function fetchYahoo(symbol: string): Promise<Quote | null> {
@@ -69,15 +83,15 @@ export async function fetchYahoo(symbol: string): Promise<Quote | null> {
   return parseYahooChart((await res.json()) as ChartResponse);
 }
 
-/** Odświeża notowania wszystkich akcji i ETF, które mają symbol notowań. */
+/** Odświeża notowania otwartych pozycji i obserwowanych instrumentów (akcje i ETF z symbolem notowań). */
 export async function refreshQuotes(): Promise<{ updated: number; errors: string[] }> {
   const db = getDb();
   const insts = db
     .prepare(
       `SELECT i.id, i.symbol, i.currency, i.quote_symbol FROM instruments i
        WHERE i.kind <> 'BOND' AND i.quote_symbol IS NOT NULL AND i.quote_symbol <> ''
-         AND (SELECT COALESCE(SUM(CASE t.type WHEN 'BUY' THEN t.quantity WHEN 'SELL' THEN -t.quantity ELSE 0 END), 0)
-              FROM transactions t WHERE t.instrument_id = i.id) > 0.000001`,
+         AND (i.watched = 1 OR (SELECT COALESCE(SUM(CASE t.type WHEN 'BUY' THEN t.quantity WHEN 'SELL' THEN -t.quantity ELSE 0 END), 0)
+              FROM transactions t WHERE t.instrument_id = i.id) > 0.000001)`,
     )
     .all() as { id: number; symbol: string; currency: string; quote_symbol: string }[];
   const stmt = db.prepare(
