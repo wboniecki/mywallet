@@ -5,7 +5,8 @@ import { price } from "@/lib/format";
 import { latestFx } from "@/lib/repo";
 import { priceHistoryStart } from "@/lib/series";
 import { autoSourcesStatus } from "@/lib/bondAutoSync";
-import { backupAction, refreshNow, resetDatabase } from "../actions";
+import { gpwSyncStatus } from "@/lib/gpwEventsSync";
+import { backupAction, refreshNow, resetDatabase, syncGpwEventsAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export default function DataPage() {
   const fx = latestFx();
   const historyStart = priceHistoryStart();
   const auto = autoSourcesStatus();
+  const gpw = gpwSyncStatus();
   const backups = listBackups();
   const hour = process.env.DAILY_JOB_HOUR || "18";
   return (
@@ -55,6 +57,24 @@ export default function DataPage() {
           </p>
         )}
         <StatusForm action={refreshNow} submit="Odśwież teraz" />
+      </section>
+
+      <section className="panel">
+        <h2>Terminy raportów i dywidend GPW</h2>
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Z <a href="https://strefainwestorow.pl/dane/raporty/lista-publikacji-raportow-okresowych" target="_blank" rel="noopener noreferrer">listy publikacji raportów</a>{" "}
+          (najbliższe 7 dni) i <a href="https://strefainwestorow.pl/dane/dywidendy/lista-dywidend" target="_blank" rel="noopener noreferrer">listy dywidend</a> na
+          strefainwestorow.pl. Pobierane w niedzielę razem z kursami. Spółki dopasowywane po tickerze GPW (np. PKN.WA, PKN.PL).
+        </p>
+        {gpw ? (
+          <p className="small">
+            Ostatnio: {new Date(gpw.at).toLocaleString("pl-PL")} · raporty: {gpw.reports} · dywidendy: {gpw.dividends}
+            {gpw.errors.length > 0 && <span className="neg"> · {gpw.errors.join("; ")}</span>}
+          </p>
+        ) : (
+          <p className="small muted">Jeszcze nie pobierano.</p>
+        )}
+        <StatusForm action={syncGpwEventsAction} submit="Pobierz terminy teraz" primary={false} />
       </section>
 
       <section className="panel">

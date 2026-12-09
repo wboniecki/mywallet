@@ -866,3 +866,12 @@ export async function saveAlertMutesAction(_: FormState, fd: FormData): Promise<
   revalidateAll();
   return { ok: "Zapisano." };
 }
+
+export async function syncGpwEventsAction(): Promise<FormState> {
+  await requireAuth();
+  const { syncGpwEvents } = await import("@/lib/gpwEventsSync");
+  const r = await syncGpwEvents();
+  revalidateAll();
+  const msg = `Pobrano terminy raportów: ${r.reports}, terminy dywidend: ${r.dividends}.`;
+  return r.errors.length ? { error: `${msg} Problemy: ${r.errors.join("; ")}` } : { ok: msg };
+}

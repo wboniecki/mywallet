@@ -3,6 +3,7 @@ import { backupNow } from "./backup";
 import { getSetting, setSetting } from "./db";
 import { syncBondRates } from "./bondAutoSync";
 import { evaluateAlerts } from "./alertsSync";
+import { gpwSyncDue, syncGpwEvents } from "./gpwEventsSync";
 import { syncFxHistory, syncPriceHistory } from "./marketHistory";
 import { fillMissingTransactionFx } from "./nbp";
 import { refreshQuotes } from "./quotes";
@@ -49,6 +50,14 @@ async function dailyTick() {
     await refreshMarketData();
   } catch (e) {
     console.error("[mywallet] odświeżenie kursów nie powiodło się", e);
+  }
+  // terminy raportów i dywidend GPW: raz w tygodniu (niedziela), razem z kursami
+  if (gpwSyncDue()) {
+    try {
+      await syncGpwEvents();
+    } catch (e) {
+      console.error("[mywallet] terminy GPW nie powiodły się", e);
+    }
   }
   try {
     const f = await backupNow();

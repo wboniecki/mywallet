@@ -9,6 +9,8 @@ import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/b
 import { getDb } from "@/lib/db";
 import { describeRule } from "@/lib/alerts";
 import { listAlertRules, loadAlertSettings, mutedKinds } from "@/lib/alertsSync";
+import { eventText, gpwTicker } from "@/lib/gpwEvents";
+import { instrumentEvents } from "@/lib/gpwEventsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
@@ -55,6 +57,10 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const avgPrice = open.length && open.every((p) => p.costCur !== null) && openQty > 0 ? open.reduce((s, p) => s + (p.costCur ?? 0), 0) / openQty : null;
   const rules = inst.kind === "BOND" ? [] : listAlertRules(id);
   const muted = mutedKinds(id);
+  const isGpw = inst.kind !== "BOND" && gpwTicker(inst.symbol, inst.quote_symbol, inst.currency) !== null;
+  const yearAgo = new Date(today() + "T00:00:00Z");
+  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
+  const events = isGpw ? instrumentEvents(yearAgo.toISOString().slice(0, 10), "9999-12-31", new Set([id])).reverse() : [];
   const alertSettings = loadAlertSettings();
   const fmtDate = (d: string) => d.split("-").reverse().join(".");
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
@@ -100,6 +106,26 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
       </div>
 
       {history.length > 1 && <PriceChart points={history} trades={marks} avgPrice={avgPrice} currency={inst.currency} />}
+
+      {isGpw && (
+        <section className="panel">
+          <h2>Terminy</h2>
+          {events.length === 0 ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              Brak znanych terminów raportów i dywidend. Pobierane w niedzielę ze strefainwestorow.pl (Kursy i kopie).
+            </p>
+          ) : (
+            <ul className="list">
+              {events.map((e, i) => (
+                <li key={i} className={e.date < today() ? "muted" : undefined}>
+                  <span>{eventText(e)}</span>
+                  <span className="muted">{fmtDate(e.date)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {inst.kind !== "BOND" && (
         <section className="panel">

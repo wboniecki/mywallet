@@ -4,6 +4,8 @@ import StructureBar, { Slice } from "@/components/StructureBar";
 import ValueChart from "@/components/ValueChart";
 import { activeAlerts, evaluateAlertsIfStale } from "@/lib/alertsSync";
 import { loadBondWarnings } from "@/lib/bondChecks";
+import { eventText } from "@/lib/gpwEvents";
+import { instrumentEvents } from "@/lib/gpwEventsSync";
 import { businessDaysBetween, dividendsByMonth, movers, seriesKpis, upcomingBondEvents } from "@/lib/dashboard";
 import { getSetting } from "@/lib/db";
 import { KIND_LABEL, MAIN_TX_TYPES, TX_LABEL, money, pct, signed, tone } from "@/lib/format";
@@ -101,7 +103,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   };
 
   // nadchodzące i do sprawdzenia
-  const upcoming = upcomingBondEvents(open, input.instruments, today_, 90).slice(0, 8);
+  const in90 = new Date(today_ + "T00:00:00Z");
+  in90.setUTCDate(in90.getUTCDate() + 90);
+  const gpwEvents = instrumentEvents(today_, in90.toISOString().slice(0, 10), new Set(open.map((p) => p.instrumentId))).map((e) => ({
+    date: e.date,
+    instrumentId: e.instrumentId,
+    symbol: e.symbol,
+    text: eventText(e),
+  }));
+  const upcoming = [...upcomingBondEvents(open, input.instruments, today_, 90), ...gpwEvents]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .slice(0, 10);
   const checks: { text: React.ReactNode }[] = [];
   for (const w of loadBondWarnings(positions, input))
     checks.push({
@@ -312,7 +324,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2>Nadchodzące</h2>
           {upcoming.length === 0 ? (
             <p className="muted small" style={{ margin: 0 }}>
-              Nic w najbliższych 90 dniach. Terminy raportów i dywidend spółek dojdą później.
+              Nic w najbliższych 90 dniach. Terminy raportów i dywidend GPW pobierane są w niedzielę (Kursy i kopie).
             </p>
           ) : (
             <ul className="list">
