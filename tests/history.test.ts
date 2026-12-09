@@ -182,3 +182,26 @@ describe("historia z Yahoo", () => {
     });
   });
 });
+
+describe("obligacje na wykresie", () => {
+  it("bez oprocentowania: od nominału przy zakupie liniowo do wyceny z wyciągu, bez skoku", () => {
+    const s = computeValueSeries(
+      base({
+        instruments: new Map([[4, inst(4, "EDO0533", "PLN", "BOND")]]),
+        accounts: [{ id: 3, name: "Obligacje", currency: "PLN", trackCash: true }],
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", accountId: 3, amount: 1000 }),
+          tx({ type: "BUY", date: "2024-01-01", accountId: 3, instrumentId: 4, quantity: 10, price: 100 }),
+        ],
+        prices: new Map([[4, [{ date: "2024-01-11", close: 110 }]]]),
+        to: "2024-01-12",
+      }),
+      all,
+    );
+    const d = byDate(s);
+    expect(d.get("2024-01-01")!.value).toBe(1000);
+    expect(d.get("2024-01-06")!.value).toBe(1050);
+    expect(d.get("2024-01-11")!.value).toBe(1100);
+    expect(d.get("2024-01-12")!.value).toBe(1100);
+  });
+});

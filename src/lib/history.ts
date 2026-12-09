@@ -59,6 +59,9 @@ class Cursor {
   first(): number | null {
     return this.pts.length ? this.pts[0].close : null;
   }
+  firstPoint(): PricePoint | null {
+    return this.pts[0] ?? null;
+  }
 }
 
 type Pos = {
@@ -100,14 +103,15 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
   const txFx = (t: Tx) => (t.currency === "PLN" ? 1 : t.fxRate ?? fxAt(t.currency, t.date) ?? 0);
 
   const priceCursors = new Map<number, Cursor>();
-  const priceAt = (instrumentId: number, date: string): number | null => {
+  const cursorOf = (instrumentId: number): Cursor => {
     let c = priceCursors.get(instrumentId);
     if (!c) {
       c = new Cursor(input.prices.get(instrumentId) ?? []);
       priceCursors.set(instrumentId, c);
     }
-    return c.at(date);
+    return c;
   };
+  const priceAt = (instrumentId: number, date: string): number | null => cursorOf(instrumentId).at(date);
 
   const positions = new Map<string, Pos>();
   const cash = new Map<number, number>(); // saldo w walucie konta
@@ -205,7 +209,24 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
             }
             total += v * lot.quantity;
           }
-        value += ok ? total : p.costPln;
+        if (ok) {
+          value += total;
+          continue;
+        }
+        // brak oprocentowania, ale jest późniejsza wycena (np. z wyciągu): każda partia rośnie liniowo
+        // od nominału w dniu zakupu do ceny z pierwszej wyceny
+        const fp = cursorOf(inst.id).firstPoint();
+        if (fp && fp.date > day) {
+          const nominal = inst.nominal ?? 100;
+          const t = (d: string) => Date.parse(d + "T00:00:00Z");
+          for (const lot of p.lots) {
+            const span = t(fp.date) - t(lot.date);
+            const frac = span > 0 ? Math.min(1, Math.max(0, (t(day) - t(lot.date)) / span)) : 1;
+            value += (nominal + (fp.close - nominal) * frac) * lot.quantity;
+          }
+          continue;
+        }
+        value += p.costPln;
         continue;
       }
       const fx = fxAt(inst.currency, day);
