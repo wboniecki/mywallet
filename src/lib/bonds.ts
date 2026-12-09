@@ -171,6 +171,18 @@ export function bondWarnings(opts: {
     const cur = currentPeriod(opts.type, l.date, opts.asOf);
     if (cur && opts.rates[cur.no] === undefined && !missing.has(cur.no)) missing.set(cur.no, cur.start);
   }
+  // wcześniejsze okresy bez stawki (np. nieuzupełniony 1. rok): wycena przyjmuje wtedy stawkę z innego okresu
+  const past = new Set<number>();
+  for (const l of opts.lots) {
+    const cur = currentPeriod(opts.type, l.date, opts.asOf);
+    const last = cur ? cur.no - 1 : Math.ceil(BOND_TYPES[opts.type].termMonths / BOND_TYPES[opts.type].periodMonths);
+    for (let p = 1; p <= last; p++) if (opts.rates[p] === undefined) past.add(p);
+  }
+  if (past.size) {
+    const list = [...past].sort((a, b) => a - b);
+    const shown = list.length > 3 ? `${list.slice(0, 3).join(", ")}… (${list.length})` : list.join(", ");
+    w(`brak oprocentowania za ${unit === "rok" ? "lata" : "miesiące"}: ${shown}${list.includes(1) ? "; 1. okres wpisz z listu emisyjnego serii" : ""}`);
+  }
   for (const [no, start] of [...missing].sort((a, b) => a[0] - b[0])) {
     const r = rateForPeriod(opts.rates, no);
     w(`brak oprocentowania na ${no}. ${unit} (od ${fmtDate(start)}), liczę po ${String(r).replace(".", ",")}%`);

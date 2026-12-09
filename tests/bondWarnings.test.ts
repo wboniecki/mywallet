@@ -68,3 +68,10 @@ describe("wycena obligacji w tabeli", () => {
     expect(run({}).valuePln).toBe(1110);
   });
 });
+
+describe("brak wcześniejszych okresów", () => {
+  it("ostrzega o nieuzupełnionym 1. roku, gdy jest tylko stawka z automatu", () => {
+    const w = bondWarnings({ instrumentId: 4, symbol: "EDO0135", type: "EDO", nominal: 100, lots: [{ date: "2025-01-10", quantity: 5 }], rates: { 2: 4.5 }, asOf: "2026-12-09" });
+    expect(w.map((x) => x.text)).toEqual(["brak oprocentowania za lata: 1; 1. okres wpisz z listu emisyjnego serii"]);
+  });
+});
