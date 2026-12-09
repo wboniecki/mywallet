@@ -2,6 +2,7 @@ import Link from "next/link";
 import DividendBars from "@/components/DividendBars";
 import StructureBar, { Slice } from "@/components/StructureBar";
 import ValueChart from "@/components/ValueChart";
+import { activeAlerts, evaluateAlertsIfStale } from "@/lib/alertsSync";
 import { loadBondWarnings } from "@/lib/bondChecks";
 import { businessDaysBetween, dividendsByMonth, movers, seriesKpis, upcomingBondEvents } from "@/lib/dashboard";
 import { getSetting } from "@/lib/db";
@@ -129,6 +130,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       ),
     });
 
+  // alerty spełnione teraz, dla instrumentów w wybranym zakresie
+  evaluateAlertsIfStale();
+  const inScope = new Set(open.map((p) => p.instrumentId));
+  const alerts = activeAlerts().filter((a) => inScope.has(a.instrumentId));
+
   // ostatnie transakcje
   const recent = input.transactions
     .filter((t) => MAIN_TX_TYPES.has(t.type))
@@ -216,6 +222,48 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} />}
 
       <div className="dash-grid">
+        <section className={`panel${alerts.length ? " alert-panel" : ""}`}>
+          <div className="chart-head">
+            <h2 style={{ margin: 0 }}>Alerty</h2>
+            <Link className="small" href="/alerty">
+              Ostatnie 30 dni
+            </Link>
+          </div>
+          {alerts.length === 0 ? (
+            <p className="muted small" style={{ marginBottom: 0 }}>
+              Żaden alert nie jest teraz spełniony.
+            </p>
+          ) : (
+            <ul className="list" style={{ marginTop: 8 }}>
+              {alerts.map((a) => (
+                <li key={a.key}>
+                  <span>
+                    <Link href={`/instrumenty/${a.instrumentId}`}>{a.symbol}</Link> {a.message}
+                  </span>
+                  {a.since && <span className="muted small nowrap">od {fmtDate(a.since)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="panel">
+          <h2>Do sprawdzenia</h2>
+          {checks.length === 0 ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              Wszystko w porządku.
+            </p>
+          ) : (
+            <ul className="list">
+              {checks.map((c, i) => (
+                <li key={i}>
+                  <span>{c.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
         <StructureBar groups={{ rodzaj: slices(byKind), waluta: slices(byCur), konto: slices(byAcc) }} />
 
         <section className="panel">
@@ -274,23 +322,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     <Link href={`/instrumenty/${u.instrumentId}`}>{u.symbol}</Link> {u.text}
                   </span>
                   <span className="muted">{fmtDate(u.date)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Do sprawdzenia</h2>
-          {checks.length === 0 ? (
-            <p className="muted small" style={{ margin: 0 }}>
-              Wszystko w porządku.
-            </p>
-          ) : (
-            <ul className="list">
-              {checks.map((c, i) => (
-                <li key={i}>
-                  <span>{c.text}</span>
                 </li>
               ))}
             </ul>
