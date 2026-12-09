@@ -56,7 +56,7 @@ describe("pomocnicze", () => {
     expect(gpwTicker("VUSA.UK", "VUSA.L", "GBP")).toBeNull();
   });
   it("teksty", () => {
-    expect(eventText({ kind: "report", detail: "Raport półroczny" })).toBe("raport półroczny");
+    expect(eventText({ kind: "report", detail: "Raport za III kwartał" })).toBe("Raport za III kwartał");
     expect(eventText({ kind: "dividend_pay", detail: "0.40 zł" })).toBe("wypłata dywidendy 0,40 zł/akcję");
   });
 });

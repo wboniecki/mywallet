@@ -138,7 +138,7 @@ export function gpwTicker(symbol: string, quoteSymbol: string | null, currency: 
 /** Tekst wpisu w „Nadchodzące”. */
 export function eventText(e: Pick<CompanyEvent, "kind" | "detail">): string {
   const amt = e.detail ? ` ${e.detail.replace(/(\d)\.(\d)/, "$1,$2")}/akcję` : "";
-  if (e.kind === "report") return e.detail.toLowerCase();
+  if (e.kind === "report") return e.detail; // bez zmiany wielkości liter (III kwartał)
   if (e.kind === "dividend_day") return `dzień dywidendy${amt}`;
   return `wypłata dywidendy${amt}`;
 }
