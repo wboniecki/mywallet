@@ -1,4 +1,5 @@
 import Link from "next/link";
+import DividendBars from "@/components/DividendBars";
 import StructureBar, { Slice } from "@/components/StructureBar";
 import ValueChart from "@/components/ValueChart";
 import { loadBondWarnings } from "@/lib/bondChecks";
@@ -13,6 +14,7 @@ import { loadHistoryInput, valueSeries } from "@/lib/series";
 export const dynamic = "force-dynamic";
 
 const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const MONTHS_FULL = ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"];
 const fmtDate = (d: string) => d.split("-").reverse().join(".");
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ konto?: string; portfel?: string }> }) {
@@ -63,7 +65,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const prevYear = String(Number(year) - 1);
   const divYear = [...divs].filter(([m]) => m.startsWith(year)).reduce((s, [, v]) => s + v, 0);
   const divPrev = [...divs].filter(([m]) => m.startsWith(prevYear)).reduce((s, [, v]) => s + v, 0);
-  const divMax = Math.max(1, ...[...divs].filter(([m]) => m.startsWith(year) || m.startsWith(prevYear)).map(([, v]) => v));
 
   // struktura
   const kindOf = (id: number) => {
@@ -248,32 +249,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           )}
         </section>
 
-        <section className="panel">
-          <div className="chart-head">
-            <h2 style={{ margin: 0 }}>Dywidendy miesięcznie</h2>
-            <span className="small muted">
-              <span style={{ color: "var(--accent)" }}>■</span> {year} <span style={{ color: "var(--muted)", marginLeft: 8 }}>■</span> {prevYear}
-            </span>
-          </div>
-          <div className="bars" role="img" aria-label={`Dywidendy netto po miesiącach, ${year} i ${prevYear}`}>
-            {MONTHS.map((label, i) => {
-              const mm = String(i + 1).padStart(2, "0");
-              const cur = divs.get(`${year}-${mm}`) ?? 0;
-              const prev = divs.get(`${prevYear}-${mm}`) ?? 0;
-              return (
-                <div key={mm} className="m" title={`${label}: ${money(cur)} (${prevYear}: ${money(prev)})`}>
-                  <span className="prev" style={{ height: `${(prev / divMax) * 100}%` }} />
-                  <span className="cur" style={{ height: `${(cur / divMax) * 100}%` }} />
-                </div>
-              );
-            })}
-          </div>
-          <div className="bars-x">
-            {MONTHS.map((m) => (
-              <span key={m}>{m}</span>
-            ))}
-          </div>
-        </section>
+        <DividendBars
+          year={year}
+          prevYear={prevYear}
+          currentMonth={Number(today_.slice(5, 7)) - 1}
+          months={MONTHS.map((label, i) => {
+            const mm = String(i + 1).padStart(2, "0");
+            return { label, full: MONTHS_FULL[i], cur: divs.get(`${year}-${mm}`) ?? 0, prev: divs.get(`${prevYear}-${mm}`) ?? 0 };
+          })}
+        />
 
         <section className="panel">
           <h2>Nadchodzące</h2>

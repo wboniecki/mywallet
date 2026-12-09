@@ -165,12 +165,24 @@ label.check input { width: auto; margin-top: 2px; }
 .list .muted { white-space: nowrap; }
 .movers { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .movers h3 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 4px; font-weight: 600; }
-.bars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; height: 140px; margin-top: 12px; }
-.bars .m { display: flex; gap: 2px; align-items: flex-end; height: 100%; }
-.bars .m span { flex: 1; border-radius: 3px 3px 0 0; min-height: 1px; }
+.div-readout { min-height: 20px; margin-top: 4px; }
+.div-readout .fg { color: var(--fg); }
+.divchart { margin-top: 18px; padding-right: 34px; }
+.divplot { position: relative; height: 150px; }
+.divplot .grid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); height: 0; }
+.divplot .grid span { position: absolute; right: -34px; top: -7px; width: 30px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bars { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; }
+.bars .m { display: flex; gap: 2px; align-items: flex-end; height: 100%; cursor: default; border-radius: 4px; }
+.bars .m.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bars .m span { flex: 1; border-radius: 3px 3px 0 0; min-height: 1px; position: relative; }
+.bars .m span i { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 10px; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bars .m .prev { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.bars .m .prev i { color: var(--muted); }
 .bars .m .cur { background: var(--accent); }
+.bars .m .cur i { color: var(--fg); font-weight: 600; }
 .bars-x { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
+.bars-x .now { color: var(--fg); font-weight: 600; }
+@media (max-width: 700px) { .bars .m span i { display: none; } }
 .kpi-sub { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* kontener testowy */
