@@ -1,6 +1,6 @@
 import Link from "next/link";
 import DataTable, { Column, Row } from "@/components/DataTable";
-import { TX_LABEL, money, price, qty } from "@/lib/format";
+import { MAIN_TX_TYPES, TX_LABEL, money, price, qty } from "@/lib/format";
 import { cashEffect } from "@/lib/portfolio";
 import { AccountRow, InstrumentRow, TxRow, toTx } from "@/lib/repo";
 
@@ -137,8 +137,16 @@ export default function TransactionsTable({
   const columns: Column[] = defs.map(({ cell: _cell, ...c }) => c);
   const rows: Row[] = txs.map((t) => {
     const cells = defs.map((c) => c.cell(t));
-    return { key: String(t.id), cells: cells.map((c) => c.cell), sort: cells.map((c) => c.sort), filter: cells.map((c) => c.filter ?? null) };
+    return { key: String(t.id), cells: cells.map((c) => c.cell), sort: cells.map((c) => c.sort), filter: cells.map((c) => c.filter ?? null), minor: !MAIN_TX_TYPES.has(t.type) };
   });
 
-  return <DataTable columns={columns} rows={rows} defaultSort="-data" empty={empty} />;
+  return (
+    <DataTable
+      columns={columns}
+      rows={rows}
+      defaultSort="-data"
+      empty={empty}
+      mainOnly={{ label: "Tylko główne operacje", hint: "Kupno, sprzedaż, dywidendy, wpłaty i wypłaty. Bez odsetek od gotówki, opłat i podatków." }}
+    />
+  );
 }

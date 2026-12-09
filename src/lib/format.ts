@@ -53,6 +53,8 @@ export const TX_LABEL: Record<string, string> = {
   TAX: "Podatek",
   OTHER: "Inna operacja",
 };
+/** Operacje pokazywane domyślnie: kupno, sprzedaż, dywidendy, wpłaty i wypłaty (bez odsetek od gotówki, opłat, podatków). */
+export const MAIN_TX_TYPES = new Set(["BUY", "SELL", "DIVIDEND", "DEPOSIT", "WITHDRAWAL"]);
 export const KIND_LABEL: Record<string, string> = { STOCK: "Akcja", ETF: "ETF", BOND: "Obligacja" };
 export const ACCOUNT_KIND_LABEL: Record<string, string> = {
   ZWYKLE: "Zwykłe",

@@ -5,7 +5,7 @@ import ValueChart from "@/components/ValueChart";
 import { loadBondWarnings } from "@/lib/bondChecks";
 import { businessDaysBetween, dividendsByMonth, movers, seriesKpis, upcomingBondEvents } from "@/lib/dashboard";
 import { getSetting } from "@/lib/db";
-import { KIND_LABEL, TX_LABEL, money, pct, signed, tone } from "@/lib/format";
+import { KIND_LABEL, MAIN_TX_TYPES, TX_LABEL, money, pct, signed, tone } from "@/lib/format";
 import { computeCash, computePositions, summarize } from "@/lib/portfolio";
 import { listInstruments, loadPortfolioInput, today } from "@/lib/repo";
 import { resolveScope } from "@/lib/scope";
@@ -131,6 +131,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   // ostatnie transakcje
   const recent = input.transactions
+    .filter((t) => MAIN_TX_TYPES.has(t.type))
     .filter((t) => (t.instrumentId !== null ? sc.position(t.accountId, t.instrumentId) : sc.cash(t.accountId)))
     .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))
     .slice(0, 5);
