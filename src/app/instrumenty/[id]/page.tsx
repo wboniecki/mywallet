@@ -6,10 +6,11 @@ import PriceChart, { TradeMark } from "@/components/PriceChart";
 import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
+import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
 import { quoteLinks } from "@/lib/symbols";
-import { InstrumentRow, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
+import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import { deleteInstrument, deletePrice, saveInstrument, saveInstrumentPortfolios, savePrice } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   );
   const posAccounts = accounts.filter((a) => txs.some((t) => t.account_id === a.id) || assignedAccounts.includes(a.id));
   const rates = bondRates().get(id) ?? {};
+  const rateInfo = bondRateDetails(id);
   const spec = inst.bond_type ? BOND_TYPES[inst.bond_type as BondType] : null;
   const periods = spec ? Math.ceil(spec.termMonths / spec.periodMonths) : 0;
   const shownPeriods = spec && spec.periodMonths === 1 ? Math.min(periods, Math.max(3, Object.keys(rates).length + 1)) : periods;
@@ -189,7 +191,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                 Wartość nominalna
                 <input id="nominal" name="nominal" defaultValue={String(inst.nominal ?? 100).replace(".", ",")} inputMode="decimal" />
               </label>
-              {spec && ["EDO", "COI", "ROS", "ROD", "DOR"].includes(inst.bond_type ?? "") && (
+              {spec && HAS_MARGIN.includes(inst.bond_type as BondType) && (
                 <label>
                   Marża (%)
                   <input
@@ -204,15 +206,32 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               {spec && (
                 <fieldset className="span-all grid" style={{ border: "1px dashed var(--line)", borderRadius: 8, padding: 12, margin: 0 }}>
                   <legend className="small muted">
-                    Oprocentowanie w kolejnych {spec.periodMonths === 1 ? "miesiącach" : "latach"} (%). Puste pola przyjmują ostatnią znaną
-                    stawkę.
+                    Oprocentowanie w kolejnych {spec.periodMonths === 1 ? "miesiącach" : "latach"} (%). Pierwszy okres wpisz z listu emisyjnego
+                    serii.
+                    {["EDO", "COI", "ROS", "ROD", "ROR", "DOR"].includes(inst.bond_type ?? "")
+                      ? " Kolejne są wyliczane automatycznie z inflacji GUS lub stopy NBP (szare podpowiedzi); wpisana wartość ma pierwszeństwo."
+                      : " Puste pola przyjmują ostatnią znaną stawkę."}
                   </legend>
-                  {Array.from({ length: shownPeriods }, (_, i) => i + 1).map((p) => (
-                    <label key={p}>
-                      {spec.periodMonths === 1 ? `Miesiąc ${p}` : `Rok ${p}`}
-                      <input id={`rate_${p}`} name={`rate_${p}`} inputMode="decimal" defaultValue={rates[p] !== undefined ? String(rates[p]).replace(".", ",") : ""} />
-                    </label>
-                  ))}
+                  {Array.from({ length: shownPeriods }, (_, i) => i + 1).map((p) => {
+                    const d = rateInfo.get(p);
+                    const manual = d && d.source === "manual";
+                    return (
+                      <label key={p} title={d?.note ?? undefined}>
+                        <span>
+                          {spec.periodMonths === 1 ? `Miesiąc ${p}` : `Rok ${p}`}
+                          {d && !manual && " (auto)"}
+                        </span>
+                        <input
+                          id={`rate_${p}`}
+                          name={`rate_${p}`}
+                          inputMode="decimal"
+                          defaultValue={manual ? String(d.rate).replace(".", ",") : ""}
+                          placeholder={d && !manual ? String(d.rate).replace(".", ",") : ""}
+                        />
+                        {d && !manual && d.note && <span className="muted" style={{ fontSize: 11 }}>{d.note}</span>}
+                      </label>
+                    );
+                  })}
                 </fieldset>
               )}
             </>

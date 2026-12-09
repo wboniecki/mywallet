@@ -9,6 +9,7 @@ import { BOND_TYPES, BondType, detectBondType } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { CURRENCIES, parseNumber } from "@/lib/format";
 import { refreshMarketData } from "@/lib/jobs";
+import { applyAutoRates } from "@/lib/bondAutoSync";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
 import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType, lowestCashFrom } from "@/lib/portfolio";
@@ -183,9 +184,10 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
     const margin = parseNumber(fd.get("bond_margin"));
     if (margin !== null && (Number.isNaN(margin) || margin < 0 || margin > 10)) return { error: "Nieprawidłowa marża." };
     db.prepare("UPDATE instruments SET bond_margin = ? WHERE id = ?").run(margin, id);
-    const del = db.prepare("DELETE FROM bond_rates WHERE instrument_id = ? AND period_no = ?");
+    // puste pole kasuje tylko stawkę wpisaną ręcznie; stawki wyliczone automatycznie są pokazywane jako podpowiedź
+    const del = db.prepare("DELETE FROM bond_rates WHERE instrument_id = ? AND period_no = ? AND source = 'manual'");
     const ins = db.prepare(
-      "INSERT INTO bond_rates(instrument_id, period_no, rate) VALUES(?,?,?) ON CONFLICT(instrument_id, period_no) DO UPDATE SET rate = excluded.rate",
+      "INSERT INTO bond_rates(instrument_id, period_no, rate, source, note) VALUES(?,?,?,'manual',NULL) ON CONFLICT(instrument_id, period_no) DO UPDATE SET rate = excluded.rate, source = 'manual', note = NULL",
     );
     for (const [k, v] of fd.entries()) {
       const m = k.match(/^rate_(\d+)$/);
@@ -195,6 +197,9 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
       else if (Number.isNaN(r) || r < 0 || r > 50) return { error: `Nieprawidłowe oprocentowanie w okresie ${m[1]}.` };
       else ins.run(id, Number(m[1]), r);
     }
+    // wyliczenia z inflacji / stopy NBP od nowa (np. po zmianie marży)
+    db.prepare("DELETE FROM bond_rates WHERE instrument_id = ? AND source = 'auto'").run(id);
+    applyAutoRates();
   }
   revalidateAll();
   return { ok: "Zapisano." };

@@ -131,6 +131,14 @@ export function bondRates(): Map<number, Record<number, number>> {
   return map;
 }
 
+/** Stawki obligacji z informacją, skąd pochodzą (ręcznie / automat z opisem). */
+export function bondRateDetails(instrumentId: number): Map<number, { rate: number; source: string; note: string | null }> {
+  const rows = getDb()
+    .prepare("SELECT period_no, rate, source, note FROM bond_rates WHERE instrument_id = ?")
+    .all(instrumentId) as { period_no: number; rate: number; source: string; note: string | null }[];
+  return new Map(rows.map((r) => [r.period_no, { rate: r.rate, source: r.source, note: r.note }]));
+}
+
 export function loadPortfolioInput(): PortfolioInput {
   const fx = latestFx();
   return {
