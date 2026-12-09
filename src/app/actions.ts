@@ -891,6 +891,8 @@ export async function syncGpwEventsAction(): Promise<FormState> {
 export type WatchState = FormState & {
   preview?: { symbol: string; quoteSymbol: string; name: string | null; currency: string; close: number; date: string; kind: "STOCK" | "ETF" };
   addedId?: number;
+  /** instrument został dodany (także gdy pobieranie historii zgłosiło problem) */
+  added?: boolean;
 };
 
 /** Formularz „Dodaj do obserwowanych”: intent=check pokazuje, co znalazł Yahoo, intent=add zapisuje. */
@@ -919,25 +921,32 @@ export async function watchAction(_: WatchState, fd: FormData): Promise<WatchSta
   if (!CURRENCIES.includes(currency)) return { error: `Notowania są w ${currency}, a aplikacja obsługuje tylko: ${CURRENCIES.join(", ")}.` };
   const kind = q.instrumentType === "ETF" ? "ETF" : "STOCK";
   const preview = { symbol: parsed.symbol, quoteSymbol, name: q.name ?? null, currency, close: q.close, date: q.date, kind } as const;
+  const name = str(fd, "name") || preview.name;
   if (str(fd, "intent") !== "add") return { preview };
 
   let id: number;
   if (existing) {
     id = existing.id;
     // istniejący instrument (np. z transakcji) zostaje bez zmian, dostaje tylko flagę
-    db.prepare("UPDATE instruments SET watched = 1, quote_symbol = COALESCE(NULLIF(quote_symbol, ''), ?) WHERE id = ?").run(quoteSymbol, id);
+    db.prepare(
+      "UPDATE instruments SET watched = 1, quote_symbol = COALESCE(NULLIF(quote_symbol, ''), ?), name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+    ).run(quoteSymbol, name, id);
   } else {
     id = Number(
       db
         .prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol, watched) VALUES(?, ?, ?, ?, ?, 1)")
-        .run(parsed.symbol, preview.name, kind, currency, quoteSymbol).lastInsertRowid,
+        .run(parsed.symbol, name, kind, currency, quoteSymbol).lastInsertRowid,
     );
   }
+  // kurs ze sprawdzenia od razu w bazie (historia z roku dociąga się niżej)
+  db.prepare(
+    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
+  ).run(id, q.date, q.close);
   const problems = await afterWatch(id);
   revalidateAll();
   return problems
-    ? { error: `Dodano ${parsed.symbol}, ale: ${problems}`, addedId: id }
-    : { ok: `Dodano ${parsed.symbol} do obserwowanych.`, addedId: id };
+    ? { error: `Dodano ${parsed.symbol}, ale: ${problems}`, addedId: id, added: true }
+    : { ok: `Dodano ${parsed.symbol} do obserwowanych.`, addedId: id, added: true };
 }
 
 /** Po dodaniu do obserwowanych: historia kursu z roku, ISIN (GPW), ocena alertów. Zwraca opis problemów albo "". */
