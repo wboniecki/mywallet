@@ -118,7 +118,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
           <h2>Terminy</h2>
           {events.length === 0 ? (
             <p className="muted small" style={{ margin: 0 }}>
-              Brak znanych terminów raportów i dywidend. Pobierane w niedzielę ze strefainwestorow.pl (Kursy i kopie).
+              Brak znanych terminów raportów i dywidend. Pobierane raz w miesiącu ze strefainwestorow.pl (Kursy i kopie).
             </p>
           ) : (
             <ul className="list">

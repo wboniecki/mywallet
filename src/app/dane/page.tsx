@@ -64,7 +64,7 @@ export default function DataPage() {
         <p className="muted small" style={{ marginTop: 0 }}>
           Z <a href="https://strefainwestorow.pl/dane/raporty/lista-publikacji-raportow-okresowych/all" target="_blank" rel="noopener noreferrer">listy zapowiedzianych raportów</a>{" "}
           (wszystkie zapowiedziane terminy) i <a href="https://strefainwestorow.pl/dane/dywidendy/lista-dywidend" target="_blank" rel="noopener noreferrer">listy dywidend</a> na
-          strefainwestorow.pl. Pobierane w niedzielę razem z kursami. Spółki dopasowywane po tickerze GPW (np. PKN.WA, PKN.PL).
+          strefainwestorow.pl. Pobierane raz w miesiącu (pierwsza niedziela) razem z kursami. Zapisywane są terminy wszystkich spółek, więc nowy instrument ma je od razu. Spółki dopasowywane po tickerze GPW (np. PKN.WA, PKN.PL).
         </p>
         {gpw ? (
           <p className="small">

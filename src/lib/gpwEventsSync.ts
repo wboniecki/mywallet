@@ -1,4 +1,5 @@
-// Pobieranie terminów raportów i dywidend GPW (raz w tygodniu, w niedzielę, razem z kursami) i odczyt dla widoków.
+// Pobieranie terminów raportów i dywidend GPW (raz w miesiącu, w pierwszą niedzielę, razem z kursami) i odczyt dla widoków.
+// Zapisujemy terminy wszystkich spółek z list, więc nowo dodany instrument ma je od razu.
 import { getDb, getSetting, setSetting } from "./db";
 import { CompanyEvent, DIVIDENDS_URL, gpwTicker, parseDividends, parseReports, REPORTS_URL } from "./gpwEvents";
 import { listInstruments, today } from "./repo";
@@ -78,13 +79,12 @@ export function gpwSyncStatus(): GpwSyncStatus | null {
   return raw ? (JSON.parse(raw) as GpwSyncStatus) : null;
 }
 
-/** W niedzielę, albo gdy od ostatniego pobrania minęło ponad 7 dni. */
-export function gpwSyncDue(now = new Date()): boolean {
-  const last = gpwSyncStatus();
+/** W pierwszą niedzielę miesiąca, albo gdy od ostatniego pobrania minął ponad miesiąc (np. NAS był wyłączony). */
+export function gpwSyncDue(now = new Date(), last: GpwSyncStatus | null = gpwSyncStatus()): boolean {
   if (!last) return true;
   const age = now.getTime() - Date.parse(last.at);
-  if (age > 7 * 86_400_000) return true;
-  return now.getDay() === 0 && age > 20 * 3_600_000;
+  if (age > 31 * 86_400_000) return true;
+  return now.getDay() === 0 && now.getDate() <= 7 && age > 7 * 86_400_000;
 }
 
 export type InstrumentEvent = CompanyEvent & { instrumentId: number; symbol: string };

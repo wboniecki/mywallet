@@ -70,3 +70,15 @@ describe("link do Strefy Inwestorów", () => {
     expect(strefaLink(null)).toBeNull();
   });
 });
+
+describe("harmonogram pobierania terminów", () => {
+  it("pierwsza niedziela miesiąca albo ponad miesiąc od ostatniego", async () => {
+    const { gpwSyncDue } = await import("@/lib/gpwEventsSync");
+    const st = (at: string) => ({ at, reports: 1, dividends: 1, errors: [] });
+    expect(gpwSyncDue(new Date(2026, 11, 6, 19), null)).toBe(true); // pierwsze pobranie
+    expect(gpwSyncDue(new Date(2026, 11, 6, 19), st("2026-11-01T18:00:00Z"))).toBe(true); // 6.12 to pierwsza niedziela
+    expect(gpwSyncDue(new Date(2026, 11, 6, 19), st("2026-12-02T18:00:00Z"))).toBe(false); // pobrane kilka dni temu
+    expect(gpwSyncDue(new Date(2026, 11, 13, 19), st("2026-11-20T18:00:00Z"))).toBe(false); // druga niedziela, 23 dni
+    expect(gpwSyncDue(new Date(2026, 11, 9, 19), st("2026-11-01T18:00:00Z"))).toBe(true); // ponad 31 dni
+  });
+});

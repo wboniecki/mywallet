@@ -51,7 +51,7 @@ async function dailyTick() {
   } catch (e) {
     console.error("[mywallet] odświeżenie kursów nie powiodło się", e);
   }
-  // terminy raportów i dywidend GPW: raz w tygodniu (niedziela), razem z kursami
+  // terminy raportów i dywidend GPW: raz w miesiącu (pierwsza niedziela), razem z kursami
   if (gpwSyncDue()) {
     try {
       await syncGpwEvents();

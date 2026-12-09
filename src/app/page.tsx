@@ -324,7 +324,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2>Nadchodzące</h2>
           {upcoming.length === 0 ? (
             <p className="muted small" style={{ margin: 0 }}>
-              Nic w najbliższych 90 dniach. Terminy raportów i dywidend GPW pobierane są w niedzielę (Kursy i kopie).
+              Nic w najbliższych 90 dniach. Terminy raportów i dywidend GPW pobierane są raz w miesiącu (Kursy i kopie).
             </p>
           ) : (
             <ul className="list">
