@@ -172,3 +172,8 @@ label.check input { width: auto; margin-top: 2px; }
 .bars .m .cur { background: var(--accent); }
 .bars-x { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
 .kpi-sub { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* kontener testowy */
+.test-banner { background: #c2410c; color: #fff; text-align: center; font-weight: 600; font-size: 13px; letter-spacing: 0.02em; padding: 5px 12px; position: sticky; top: 0; z-index: 50; }
+.brand .test-badge { margin-left: 8px; background: #c2410c; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; vertical-align: 2px; }
+body.env-test .top { border-bottom: 3px solid #c2410c; }
