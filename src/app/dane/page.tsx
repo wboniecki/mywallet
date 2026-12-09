@@ -4,6 +4,7 @@ import { DB_PATH, getSetting } from "@/lib/db";
 import { price } from "@/lib/format";
 import { latestFx } from "@/lib/repo";
 import { priceHistoryStart } from "@/lib/series";
+import { autoSourcesStatus } from "@/lib/bondAutoSync";
 import { backupAction, refreshNow, resetDatabase } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export default function DataPage() {
   const info = last ? (JSON.parse(last) as { at: string; quotes: number; errors: string[] }) : null;
   const fx = latestFx();
   const historyStart = priceHistoryStart();
+  const auto = autoSourcesStatus();
   const backups = listBackups();
   const hour = process.env.DAILY_JOB_HOUR || "18";
   return (
@@ -42,6 +44,14 @@ export default function DataPage() {
         {fx.size > 0 && (
           <p className="small">
             {[...fx].map(([c, v]) => `${c}: ${price(v.rate)} (${v.date})`).join(" · ")}
+          </p>
+        )}
+        {(auto.cpi || auto.ref) && (
+          <p className="small">
+            Do oprocentowania obligacji:
+            {auto.cpi && ` inflacja GUS za ${auto.cpi.month.slice(5)}.${auto.cpi.month.slice(0, 4)}: ${price(auto.cpi.yoy)}%`}
+            {auto.cpi && auto.ref && " ·"}
+            {auto.ref && ` stopa referencyjna NBP ${price(auto.ref.rate)}% (od ${auto.ref.date})`}
           </p>
         )}
         <StatusForm action={refreshNow} submit="Odśwież teraz" />

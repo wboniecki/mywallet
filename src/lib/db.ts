@@ -181,6 +181,13 @@ const MIGRATIONS: Migration[] = [
   `,
   // 7: marża obligacji indeksowanych inflacją (EDO, COI, ROS, ROD) i DOR, do wyliczania kolejnych okresów
   `ALTER TABLE instruments ADD COLUMN bond_margin REAL;`,
+  // 8: automatyczne oprocentowanie obligacji: inflacja GUS, stopa referencyjna NBP, źródło stawki
+  `
+  CREATE TABLE cpi (month TEXT PRIMARY KEY, yoy REAL NOT NULL);
+  CREATE TABLE nbp_ref (date TEXT PRIMARY KEY, rate REAL NOT NULL);
+  ALTER TABLE bond_rates ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';
+  ALTER TABLE bond_rates ADD COLUMN note TEXT;
+  `,
 ];
 
 declare global {
