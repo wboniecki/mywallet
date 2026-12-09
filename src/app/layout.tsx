@@ -4,6 +4,7 @@ import "./globals.css";
 import { authEnabled } from "@/lib/auth";
 import { logout } from "./actions";
 import NavMenu from "@/components/NavMenu";
+import { evaluateAlertsIfStale, unreadAlertCount } from "@/lib/alertsSync";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,13 @@ export function generateMetadata(): Metadata {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const test = isTest();
+  let unread = 0;
+  try {
+    evaluateAlertsIfStale();
+    unread = unreadAlertCount();
+  } catch {
+    // baza niedostępna: menu bez licznika
+  }
   return (
     <html lang="pl">
       <body className={test ? "env-test" : undefined}>
@@ -40,6 +48,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   { href: "/obligacje", label: "Obligacje Pekao" },
                 ]}
               />
+              <Link href="/alerty">
+                Alerty{unread > 0 && <span className="nav-badge" aria-label={`nieprzeczytane: ${unread}`}>{unread}</span>}
+              </Link>
               <Link href="/dane">Kursy i kopie</Link>
             </nav>
             {authEnabled() && (

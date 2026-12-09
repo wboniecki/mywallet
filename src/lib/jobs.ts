@@ -2,6 +2,7 @@
 import { backupNow } from "./backup";
 import { getSetting, setSetting } from "./db";
 import { syncBondRates } from "./bondAutoSync";
+import { evaluateAlerts } from "./alertsSync";
 import { syncFxHistory, syncPriceHistory } from "./marketHistory";
 import { fillMissingTransactionFx } from "./nbp";
 import { refreshQuotes } from "./quotes";
@@ -28,6 +29,12 @@ export async function refreshMarketData(): Promise<RefreshResult> {
   // oprocentowanie obligacji z inflacji GUS i stopy NBP
   const br = await syncBondRates();
   errors.push(...br.errors);
+  // alerty na świeżych kursach
+  try {
+    evaluateAlerts();
+  } catch (e) {
+    errors.push(`Alerty: ${(e as Error).message}`);
+  }
   const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, historyPoints: ph.points + fxh.points, errors };
   setSetting("last_refresh", JSON.stringify(result));
   return result;

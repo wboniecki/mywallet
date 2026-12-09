@@ -48,6 +48,11 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
   - Data zakupu jest liczona z daty wykupu, a cena to 100 zł za obligację.
   - Do każdej partii dodawana jest wpłata, więc saldo konta obligacji wynosi zero.
   - Wartość z wyciągu można zapisać jako kurs serii.
+- **Alerty** (akcje i ETF-y, sprawdzane po każdym odświeżeniu kursów):
+  - *Długi dołek*: kurs co najmniej 20% poniżej szczytu z 52 tygodni przez co najmniej 20 sesji z rzędu.
+  - *Pod średnią ceną*: kurs poniżej średniej ceny zakupu dłużej niż 60 dni.
+  
+  Progi i włączenie zmienia się na stronie *Alerty*. Zdarzenie powstaje, gdy warunek zaczyna być spełniony. Warunki spełnione teraz są na pulpicie, a zdarzenia z ostatnich 30 dni na stronie *Alerty*. Liczba nieprzeczytanych jest przy pozycji *Alerty* w menu.
 - **Kopie zapasowe**: codzienna kopia bazy do osobnego katalogu z rotacją (domyślnie 30 dni) oraz przycisk *Zrób kopię teraz* w *Kursy i kopie*.
 - **Logowanie** jednym hasłem.
 
@@ -100,7 +105,7 @@ cp "$(ls -t /mnt/user/backups/mywallet/*.db | head -1)" $TEST/mywallet.db
 npm install
 cp .env.example .env.local   # ustaw APP_PASSWORD
 npm run dev                  # http://localhost:3000
-npm test                     # testy obliczeń (pozycje, obligacje, importy, pulpit)
+npm test                     # testy obliczeń (pozycje, obligacje, importy, pulpit, alerty)
 npm run lint                 # sprawdzenie typów
 ```
 
@@ -109,6 +114,7 @@ Struktura:
 - `src/lib/portfolio.ts` – obliczenia pozycji i podsumowania (czyste funkcje, testowane),
 - `src/lib/bonds.ts` – wycena obligacji skarbowych, `bondAuto.ts` / `bondAutoSync.ts` – oprocentowanie z inflacji GUS i stopy NBP, `bondChecks.ts` – ostrzeżenia,
 - `src/lib/bondStatement.ts` – odczyt wyciągu Pekao,
+- `src/lib/alerts.ts`, `src/lib/alertsSync.ts` – warunki alertów i zdarzenia,
 - `src/lib/dashboard.ts` – obliczenia pulpitu, `src/lib/scope.ts` – wybór konta lub portfela,
 - `src/lib/xtb.ts` – parser eksportu XTB,
 - `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania Yahoo,

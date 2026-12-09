@@ -782,3 +782,37 @@ export async function commitBonds(_: BondPreview, fd: FormData): Promise<BondPre
     imported,
   };
 }
+
+// ---------- alerty ----------
+
+export async function saveAlertSettingsAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const { evaluateAlerts, saveAlertSettings } = await import("@/lib/alertsSync");
+  const num = (k: string, min: number, max: number) => {
+    const v = parseNumber(fd.get(k));
+    return v != null && v >= min && v <= max ? v : null;
+  };
+  const drawdownPct = num("drawdownPct", 1, 95);
+  const drawdownSessions = num("drawdownSessions", 1, 500);
+  const belowAvgDays = num("belowAvgDays", 1, 3650);
+  if (drawdownPct == null || drawdownSessions == null || belowAvgDays == null)
+    return { error: "Sprawdź progi: spadek 1–95%, sesje 1–500, dni 1–3650." };
+  saveAlertSettings({
+    drawdownOn: fd.get("drawdownOn") === "on",
+    drawdownPct,
+    drawdownSessions: Math.round(drawdownSessions),
+    belowAvgOn: fd.get("belowAvgOn") === "on",
+    belowAvgDays: Math.round(belowAvgDays),
+  });
+  const r = evaluateAlerts();
+  revalidateAll();
+  return { ok: r.events ? `Zapisano. Nowe alerty: ${r.events}.` : "Zapisano." };
+}
+
+export async function markAlertsReadAction(fd: FormData): Promise<void> {
+  await requireAuth();
+  const { markAlertsRead } = await import("@/lib/alertsSync");
+  const id = Number(fd.get("id") ?? 0);
+  markAlertsRead(id > 0 ? id : undefined);
+  revalidateAll();
+}

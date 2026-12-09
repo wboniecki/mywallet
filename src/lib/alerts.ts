@@ -1,0 +1,137 @@
+// Alerty: czyste obliczenia warunków (bez bazy danych).
+import { PricePoint } from "./history";
+import { Instrument, Position } from "./portfolio";
+
+export type AlertSettings = {
+  drawdownOn: boolean;
+  drawdownPct: number; // spadek od szczytu 52 tyg., %
+  drawdownSessions: number; // minimalna liczba sesji z rzędu
+  belowAvgOn: boolean;
+  belowAvgDays: number; // dni kalendarzowe pod średnią ceną zakupu
+};
+
+export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
+  drawdownOn: true,
+  drawdownPct: 20,
+  drawdownSessions: 20,
+  belowAvgOn: true,
+  belowAvgDays: 60,
+};
+
+/** Stan warunku w danym dniu. `key` identyfikuje regułę i instrument; `active` = warunek spełniony. */
+export type AlertCondition = {
+  key: string;
+  instrumentId: number;
+  symbol: string;
+  kind: "drawdown" | "below_avg";
+  active: boolean;
+  message: string;
+  /** data pierwszej sesji, od której warunek jest spełniony (gdy aktywny) */
+  since: string | null;
+};
+
+const SESSIONS_52W = 252;
+const fmtPct = (v: number) => `${v.toLocaleString("pl-PL", { maximumFractionDigits: 1 })}%`;
+const fmtPrice = (v: number) => v.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
+}
+
+/**
+ * Spadek od szczytu z ostatnich 52 tygodni (252 sesji) i liczba ostatnich sesji z rzędu,
+ * w których kurs był co najmniej `pct`% poniżej swojego szczytu z 52 tygodni.
+ */
+export function drawdownStreak(pts: PricePoint[], pct: number): { drawdown: number; peak: number; sessions: number } | null {
+  if (pts.length < 2) return null;
+  const limit = 1 - pct / 100;
+  // kroczące maksimum z 252 sesji (deque indeksów)
+  const dq: number[] = [];
+  const peaks: number[] = new Array(pts.length);
+  for (let i = 0; i < pts.length; i++) {
+    while (dq.length && pts[dq[dq.length - 1]].close <= pts[i].close) dq.pop();
+    dq.push(i);
+    while (dq[0] <= i - SESSIONS_52W) dq.shift();
+    peaks[i] = pts[dq[0]].close;
+  }
+  let sessions = 0;
+  for (let i = pts.length - 1; i >= 0 && pts[i].close <= peaks[i] * limit; i--) sessions++;
+  const last = pts.length - 1;
+  return { drawdown: 1 - pts[last].close / peaks[last], peak: peaks[last], sessions };
+}
+
+/**
+ * Od kiedy (data pierwszej sesji obecnej serii) kurs jest poniżej `avg`, liczone nie wcześniej niż od `since`
+ * (pierwszy zakup obecnej pozycji). null, gdy ostatni kurs nie jest poniżej średniej.
+ */
+export function belowSince(pts: PricePoint[], avg: number, since: string): string | null {
+  if (!pts.length || pts[pts.length - 1].close >= avg) return null;
+  let start = pts[pts.length - 1].date;
+  for (let i = pts.length - 1; i >= 0 && pts[i].close < avg && pts[i].date >= since; i--) start = pts[i].date;
+  return start;
+}
+
+/** Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach. */
+export function builtinConditions(
+  positions: Position[],
+  instruments: Map<number, Instrument>,
+  prices: Map<number, PricePoint[]>,
+  s: AlertSettings,
+): AlertCondition[] {
+  type Agg = { qty: number; costCur: number; costKnown: boolean; firstLot: string | null };
+  const agg = new Map<number, Agg>();
+  for (const p of positions) {
+    if (p.quantity <= 0) continue;
+    const a = agg.get(p.instrumentId) ?? { qty: 0, costCur: 0, costKnown: true, firstLot: null };
+    a.qty += p.quantity;
+    if (p.costCur == null) a.costKnown = false;
+    else a.costCur += p.costCur;
+    for (const l of p.lots) if (!a.firstLot || l.date < a.firstLot) a.firstLot = l.date;
+    agg.set(p.instrumentId, a);
+  }
+  const out: AlertCondition[] = [];
+  for (const [id, a] of agg) {
+    const inst = instruments.get(id);
+    if (!inst || inst.kind === "BOND") continue;
+    const pts = prices.get(id) ?? [];
+    if (pts.length < 2) continue;
+    const last = pts[pts.length - 1];
+    if (s.drawdownOn) {
+      const d = drawdownStreak(pts, s.drawdownPct);
+      if (d) {
+        const active = d.sessions >= s.drawdownSessions;
+        out.push({
+          key: `drawdown:${id}`,
+          instrumentId: id,
+          symbol: inst.symbol,
+          kind: "drawdown",
+          active,
+          since: active ? pts[pts.length - d.sessions].date : null,
+          message: `${fmtPct(d.drawdown * 100)} poniżej szczytu z 52 tyg. (${fmtPrice(d.peak)} ${inst.currency}), od ${d.sessions} sesji`,
+        });
+      }
+    }
+    if (s.belowAvgOn && a.costKnown && a.qty > 0 && a.firstLot) {
+      const avg = a.costCur / a.qty;
+      const since = belowSince(pts, avg, a.firstLot);
+      const days = since ? daysBetween(since, last.date) : 0;
+      out.push({
+        key: `below_avg:${id}`,
+        instrumentId: id,
+        symbol: inst.symbol,
+        kind: "below_avg",
+        active: since !== null && days >= s.belowAvgDays,
+        since: since !== null && days >= s.belowAvgDays ? since : null,
+        message: `kurs ${fmtPrice(last.close)} ${inst.currency} poniżej średniej ceny zakupu ${fmtPrice(avg)} (${fmtPct((last.close / avg - 1) * 100)}) od ${days} dni`,
+      });
+    }
+  }
+  return out;
+}
+
+export type AlertState = { key: string; active: boolean };
+
+/** Warunki, które właśnie zaczęły być spełnione (wcześniej nie były albo nie było stanu) – z nich powstają zdarzenia. */
+export function newlyActive(conditions: AlertCondition[], previous: Map<string, boolean>): AlertCondition[] {
+  return conditions.filter((c) => c.active && !previous.get(c.key));
+}
