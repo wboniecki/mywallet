@@ -26,6 +26,8 @@ export type Row = {
   sort: SortValue[];
   /** wartości do filtrowania (tekst), w kolejności kolumn */
   filter?: (string | null)[];
+  /** wiersz drugorzędny, ukryty, gdy włączony jest przełącznik `mainOnly` */
+  minor?: boolean;
 };
 
 type Filters = Record<string, string>;
@@ -42,6 +44,7 @@ export default function DataTable({
   defaultSort,
   empty = "Brak danych.",
   footerLabel = "Razem",
+  mainOnly,
 }: {
   columns: Column[];
   rows: Row[];
@@ -49,6 +52,8 @@ export default function DataTable({
   defaultSort?: string;
   empty?: string;
   footerLabel?: string;
+  /** przełącznik domyślnie ukrywający wiersze `minor`; wyłączenie trafia do adresu jako ?wszystkie=1 */
+  mainOnly?: { label: string; hint?: string };
 }) {
   const params = useSearchParams();
   const p = (k: string) => (prefix ? `${prefix}_${k}` : k);
@@ -68,11 +73,14 @@ export default function DataTable({
     }
     return f;
   });
+  const [onlyMain, setOnlyMain] = useState(() => !!mainOnly && params.get(p("wszystkie")) !== "1");
   const [showFilters, setShowFilters] = useState(() => Object.keys(filters).length > 0);
   const [sort, setSort] = useState<string>(() => params.get(p("sort")) ?? defaultSort ?? "");
 
-  function writeUrl(f: Filters, s: string) {
+  function writeUrl(f: Filters, s: string, main = onlyMain) {
     const url = new URL(window.location.href);
+    if (mainOnly && !main) url.searchParams.set(p("wszystkie"), "1");
+    else url.searchParams.delete(p("wszystkie"));
     for (const c of columns) {
       for (const k of c.filter === "date" ? [`${c.key}_od`, `${c.key}_do`] : [c.key]) {
         if (f[k]) url.searchParams.set(p(k), f[k]);
@@ -97,6 +105,11 @@ export default function DataTable({
     writeUrl(filters, s);
   }
 
+  function toggleMain(v: boolean) {
+    setOnlyMain(v);
+    writeUrl(filters, sort, v);
+  }
+
   function clear() {
     setFilters({});
     writeUrl({}, sort);
@@ -118,7 +131,7 @@ export default function DataTable({
 
   const visible = useMemo(() => {
     const active = columns.map((c, i) => ({ c, i })).filter(({ c }) => c.filter);
-    let out = rows.filter((r) =>
+    let out = rows.filter((r) => !(onlyMain && r.minor)).filter((r) =>
       active.every(({ c, i }) => {
         const v = (r.filter ?? [])[i] ?? "";
         if (c.filter === "text") {
@@ -147,9 +160,10 @@ export default function DataTable({
         .map(({ r }) => r);
     }
     return out;
-  }, [rows, columns, filters, sort]);
+  }, [rows, columns, filters, sort, onlyMain]);
 
   const filtered = Object.keys(filters).length > 0;
+  const hidden = onlyMain ? rows.filter((r) => r.minor).length : 0;
   const hasFilters = columns.some((c) => c.filter);
   const hasTotals = columns.some((c) => c.total);
   const firstTotal = columns.findIndex((c) => c.total);
@@ -160,12 +174,20 @@ export default function DataTable({
 
   return (
     <>
-      {hasFilters && (
+      {(hasFilters || mainOnly) && (
         <div className="dt-bar small">
+          {mainOnly && (
+            <label className="check" title={mainOnly.hint}>
+              <input type="checkbox" checked={onlyMain} onChange={(e) => toggleMain(e.target.checked)} /> {mainOnly.label}
+              {hidden > 0 && <span className="muted"> (ukryto {hidden})</span>}
+            </label>
+          )}
+          {hasFilters && (
           <button type="button" className={`btn small ${showFilters ? "on" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
             {showFilters ? "Ukryj filtry" : "Filtry"}
             {active > 0 && <span className="badge">{active}</span>}
           </button>
+          )}
           {filtered && (
             <span className="muted">
               Pokazano {visible.length} z {rows.length}
