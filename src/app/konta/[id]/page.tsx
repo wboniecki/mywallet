@@ -36,7 +36,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           </span>
         </h1>
         <div className="actions">
-          <Link className="btn" href={`/?konto=${id}`}>
+          <Link className="btn" href={`/portfel?konto=${id}`}>
             Pozycje w portfelu
           </Link>
           {txs.length === 0 && <ConfirmDelete action={deleteAccount} id={id} label="Usuń konto" />}
