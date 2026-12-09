@@ -853,3 +853,16 @@ export async function toggleAlertRuleAction(fd: FormData): Promise<void> {
   evaluateAlerts();
   revalidateAll();
 }
+
+export async function saveAlertMutesAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const { evaluateAlerts, setMutedKinds } = await import("@/lib/alertsSync");
+  const id = Number(fd.get("instrumentId"));
+  if (!id) return { error: "Brak instrumentu." };
+  // pola formularza to "włączone"; wyłączamy te bez zaznaczenia
+  const kinds = (["drawdown", "below_avg"] as const).filter((k) => fd.get(k) !== "on");
+  setMutedKinds(id, kinds);
+  evaluateAlerts();
+  revalidateAll();
+  return { ok: "Zapisano." };
+}

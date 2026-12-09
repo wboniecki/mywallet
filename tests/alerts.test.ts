@@ -93,6 +93,8 @@ describe("warunki wbudowane", () => {
     expect(c[1].since).toBe("2026-01-31");
     expect(c[1].active).toBe(true); // pod 125 od 70 dni (> 60)
     expect(c[1].message).toContain("125,00");
+    const muted = builtinConditions(positions, instruments, prices, DEFAULT_ALERT_SETTINGS, new Set(["drawdown:1"]));
+    expect(muted.map((x) => x.key)).toEqual(["below_avg:1"]);
     const strict = builtinConditions(positions, instruments, prices, { ...DEFAULT_ALERT_SETTINGS, belowAvgDays: 90, drawdownSessions: 80 });
     expect(strict.map((x) => x.active)).toEqual([false, false]);
   });

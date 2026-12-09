@@ -56,7 +56,7 @@ export function evaluateAlerts(): { events: number } {
   const positions = computePositions(input);
   const prices = loadPrices();
   const conditions: AlertCondition[] = [
-    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings()),
+    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys()),
     ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions)),
   ];
   const prev = new Map(
@@ -179,4 +179,31 @@ export function deleteAlertRule(id: number) {
 
 export function setAlertRuleEnabled(id: number, enabled: boolean) {
   getDb().prepare("UPDATE alert_rules SET enabled = ? WHERE id = ?").run(enabled ? 1 : 0, id);
+}
+
+// ---------- wyłączenie alertów wbudowanych na instrumencie ----------
+
+export type BuiltinKind = "drawdown" | "below_avg";
+
+function mutedKeys(): Set<string> {
+  return new Set(
+    (getDb().prepare("SELECT instrument_id, kind FROM alert_mutes").all() as { instrument_id: number; kind: string }[]).map(
+      (r) => `${r.kind}:${r.instrument_id}`,
+    ),
+  );
+}
+
+export function mutedKinds(instrumentId: number): Set<BuiltinKind> {
+  return new Set(
+    (getDb().prepare("SELECT kind FROM alert_mutes WHERE instrument_id = ?").all(instrumentId) as { kind: BuiltinKind }[]).map((r) => r.kind),
+  );
+}
+
+export function setMutedKinds(instrumentId: number, kinds: BuiltinKind[]) {
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare("DELETE FROM alert_mutes WHERE instrument_id = ?").run(instrumentId);
+    const ins = db.prepare("INSERT INTO alert_mutes (instrument_id, kind) VALUES (?, ?)");
+    for (const k of kinds) ins.run(instrumentId, k);
+  })();
 }

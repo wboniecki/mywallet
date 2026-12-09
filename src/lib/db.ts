@@ -225,6 +225,14 @@ const MIGRATIONS: Migration[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 11: wyłączenie alertów wbudowanych dla pojedynczego instrumentu
+  `
+  CREATE TABLE alert_mutes (
+    instrument_id INTEGER NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (instrument_id, kind)
+  );
+  `,
 ];
 
 declare global {

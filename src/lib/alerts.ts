@@ -101,6 +101,8 @@ export function builtinConditions(
   instruments: Map<number, Instrument>,
   prices: Map<number, PricePoint[]>,
   s: AlertSettings,
+  /** wyłączone dla instrumentu, klucze "drawdown:ID" / "below_avg:ID" */
+  muted: Set<string> = new Set(),
 ): AlertCondition[] {
   const agg = aggregate(positions);
   const out: AlertCondition[] = [];
@@ -110,7 +112,7 @@ export function builtinConditions(
     const pts = prices.get(id) ?? [];
     if (pts.length < 2) continue;
     const last = pts[pts.length - 1];
-    if (s.drawdownOn) {
+    if (s.drawdownOn && !muted.has(`drawdown:${id}`)) {
       const d = drawdownStreak(pts, s.drawdownPct);
       if (d) {
         const active = d.sessions >= s.drawdownSessions;
@@ -125,7 +127,7 @@ export function builtinConditions(
         });
       }
     }
-    if (s.belowAvgOn && a.costKnown && a.qty > 0 && a.firstLot) {
+    if (s.belowAvgOn && !muted.has(`below_avg:${id}`) && a.costKnown && a.qty > 0 && a.firstLot) {
       const avg = a.costCur / a.qty;
       const since = belowSince(pts, avg, a.firstLot);
       const days = since ? daysBetween(since, last.date) : 0;

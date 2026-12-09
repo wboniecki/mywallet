@@ -8,7 +8,7 @@ import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { describeRule } from "@/lib/alerts";
-import { listAlertRules } from "@/lib/alertsSync";
+import { listAlertRules, loadAlertSettings, mutedKinds } from "@/lib/alertsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
@@ -16,6 +16,7 @@ import { quoteLinks } from "@/lib/symbols";
 import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import {
   addAlertRuleAction,
+  saveAlertMutesAction,
   deleteAlertRuleAction,
   deleteInstrument,
   deletePrice,
@@ -53,6 +54,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const openQty = open.reduce((s, p) => s + p.quantity, 0);
   const avgPrice = open.length && open.every((p) => p.costCur !== null) && openQty > 0 ? open.reduce((s, p) => s + (p.costCur ?? 0), 0) / openQty : null;
   const rules = inst.kind === "BOND" ? [] : listAlertRules(id);
+  const muted = mutedKinds(id);
+  const alertSettings = loadAlertSettings();
   const fmtDate = (d: string) => d.split("-").reverse().join(".");
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
   const accounts = listAccounts();
@@ -106,9 +109,21 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               Wszystkie alerty
             </Link>
           </div>
+          <StatusForm action={saveAlertMutesAction} submit="Zapisz" primary={false} className="alert-mutes">
+            <input type="hidden" name="instrumentId" value={id} />
+            <span className="muted small">Alerty wbudowane dla tego instrumentu:</span>
+            <label className="check">
+              <input type="checkbox" name="drawdown" defaultChecked={!muted.has("drawdown")} /> długi dołek
+              {!alertSettings.drawdownOn && <span className="muted small"> (wyłączony dla wszystkich)</span>}
+            </label>
+            <label className="check">
+              <input type="checkbox" name="below_avg" defaultChecked={!muted.has("below_avg")} /> pod średnią ceną
+              {!alertSettings.belowAvgOn && <span className="muted small"> (wyłączony dla wszystkich)</span>}
+            </label>
+          </StatusForm>
           {rules.length === 0 ? (
             <p className="muted small" style={{ marginBottom: 0 }}>
-              Brak własnych alertów dla tego instrumentu. Alerty wbudowane (długi dołek, pod średnią ceną) działają dla wszystkich pozycji.
+              Brak własnych alertów dla tego instrumentu.
             </p>
           ) : (
             <ul className="list" style={{ marginTop: 8 }}>
