@@ -60,3 +60,13 @@ describe("pomocnicze", () => {
     expect(eventText({ kind: "dividend_pay", detail: "0.40 zł" })).toBe("wypłata dywidendy 0,40 zł/akcję");
   });
 });
+
+describe("link do Strefy Inwestorów", () => {
+  it("tylko dla poprawnego polskiego ISIN", async () => {
+    const { strefaLink } = await import("@/lib/symbols");
+    expect(strefaLink("plpkn0000018")).toBe("https://strefainwestorow.pl/notowania/spolki/PLPKN0000018");
+    expect(strefaLink("US0378331005")).toBeNull();
+    expect(strefaLink("PKN")).toBeNull();
+    expect(strefaLink(null)).toBeNull();
+  });
+});

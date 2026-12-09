@@ -78,6 +78,14 @@ const YAHOO_TO_TV: Record<string, string> = {
 };
 
 /** Linki do notowań instrumentu na podstawie symbolu Yahoo (np. PKN.WA, NVDA, VWCE.DE). */
+export const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+
+/** Strona spółki na strefainwestorow.pl (GPW, po ISIN). */
+export function strefaLink(isin: string | null | undefined): string | null {
+  const s = isin?.trim().toUpperCase();
+  return s && ISIN_RE.test(s) && s.startsWith("PL") ? `https://strefainwestorow.pl/notowania/spolki/${s}` : null;
+}
+
 export function quoteLinks(yahooSymbol: string | null | undefined): { yahoo: string; tradingview: string } | null {
   const s = yahooSymbol?.trim().toUpperCase();
   if (!s) return null;

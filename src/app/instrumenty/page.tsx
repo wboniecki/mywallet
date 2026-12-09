@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { KIND_LABEL, price } from "@/lib/format";
 import { latestPrices, listInstruments } from "@/lib/repo";
-import { quoteLinks } from "@/lib/symbols";
+import { quoteLinks, strefaLink } from "@/lib/symbols";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +59,14 @@ export default function InstrumentsPage() {
                             <a href={l.yahoo} target="_blank" rel="noopener noreferrer">
                               Yahoo
                             </a>
+                            {strefaLink(i.isin) && (
+                              <>
+                                {" · "}
+                                <a href={strefaLink(i.isin)!} target="_blank" rel="noopener noreferrer">
+                                  Strefa
+                                </a>
+                              </>
+                            )}
                           </>
                         ) : null;
                       })()}

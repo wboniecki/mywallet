@@ -14,7 +14,7 @@ import { instrumentEvents } from "@/lib/gpwEventsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
-import { quoteLinks } from "@/lib/symbols";
+import { quoteLinks, strefaLink } from "@/lib/symbols";
 import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import {
   addAlertRuleAction,
@@ -64,6 +64,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const alertSettings = loadAlertSettings();
   const fmtDate = (d: string) => d.split("-").reverse().join(".");
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
+  const strefa = inst.kind === "BOND" ? null : strefaLink(inst.isin);
   const accounts = listAccounts();
   const portfolios = listPortfolios();
   const membership = portfolioItems();
@@ -100,6 +101,11 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                 Yahoo Finance ↗
               </a>
             </>
+          )}
+          {strefa && (
+            <a className="btn small" href={strefa} target="_blank" rel="noopener noreferrer">
+              Strefa Inwestorów ↗
+            </a>
           )}
           {used === 0 && <ConfirmDelete action={deleteInstrument} id={id} label="Usuń instrument" />}
         </div>
@@ -270,6 +276,10 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               <label>
                 Symbol notowań (Yahoo)
                 <input id="quote_symbol" name="quote_symbol" defaultValue={inst.quote_symbol ?? ""} placeholder="PKN.WA, NVDA, VWCE.DE" />
+              </label>
+              <label>
+                ISIN
+                <input id="isin" name="isin" defaultValue={inst.isin ?? ""} placeholder="PLPKN0000018" />
               </label>
             </>
           ) : (

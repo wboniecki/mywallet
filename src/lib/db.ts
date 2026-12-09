@@ -246,6 +246,8 @@ const MIGRATIONS: Migration[] = [
   );
   CREATE INDEX company_events_date ON company_events(date);
   `,
+  // 13: ISIN instrumentu (dla GPW uzupełniany z terminów strefainwestorow.pl albo wpisany ręcznie)
+  `ALTER TABLE instruments ADD COLUMN isin TEXT;`,
 ];
 
 declare global {

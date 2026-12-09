@@ -11,7 +11,7 @@ import { CURRENCIES, parseNumber } from "@/lib/format";
 import { refreshMarketData } from "@/lib/jobs";
 import { applyAutoRates } from "@/lib/bondAutoSync";
 import { fillMissingTransactionFx, fxForTransaction } from "@/lib/nbp";
-import { normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
+import { ISIN_RE, normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType, lowestCashFrom } from "@/lib/portfolio";
 import { latestFx, listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
 import { parseBondStatement, statementDate, StatementError, StatementLot } from "@/lib/bondStatement";
@@ -171,10 +171,13 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
   const bondType = kind === "BOND" ? (str(fd, "bond_type") as BondType) || detectBondType(symbol) : null;
   if (kind === "BOND" && !bondType) return { error: "Wybierz typ obligacji." };
   const nominal = kind === "BOND" ? parseNumber(fd.get("nominal")) ?? 100 : null;
+  const isin = kind === "BOND" ? null : str(fd, "isin").toUpperCase() || null;
+  if (isin && !ISIN_RE.test(isin)) return { error: "ISIN ma 12 znaków, np. PLPKN0000018." };
   try {
     db.prepare(
       "UPDATE instruments SET symbol = ?, name = ?, kind = ?, currency = ?, quote_symbol = ?, bond_type = ?, nominal = ? WHERE id = ?",
     ).run(symbol, str(fd, "name") || null, kind, kind === "BOND" ? "PLN" : currency, str(fd, "quote_symbol") ? normalizeQuoteSymbol(str(fd, "quote_symbol")) : null, bondType, nominal, id);
+    db.prepare("UPDATE instruments SET isin = ? WHERE id = ?").run(isin, id);
   } catch {
     return { error: "Instrument o tym symbolu już istnieje." };
   }

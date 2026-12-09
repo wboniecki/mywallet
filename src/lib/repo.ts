@@ -12,6 +12,7 @@ export type InstrumentRow = {
   bond_type: string | null;
   nominal: number | null;
   bond_margin?: number | null;
+  isin?: string | null;
 };
 export type TxRow = {
   id: number;
@@ -46,7 +47,7 @@ export function listAccounts(): AccountRow[] {
 
 export function listInstruments(): InstrumentRow[] {
   return getDb()
-    .prepare("SELECT id, symbol, name, kind, currency, quote_symbol, bond_type, nominal FROM instruments ORDER BY symbol")
+    .prepare("SELECT id, symbol, name, kind, currency, quote_symbol, bond_type, nominal, isin FROM instruments ORDER BY symbol")
     .all() as InstrumentRow[];
 }
 

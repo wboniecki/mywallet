@@ -48,9 +48,29 @@ export async function syncGpwEvents(): Promise<GpwSyncStatus> {
   } catch (e) {
     errors.push(`Dywidendy: ${(e as Error).message}`);
   }
+  fillIsins();
   const status = { at: new Date().toISOString(), reports, dividends, errors };
   setSetting("gpw_events_sync", JSON.stringify(status));
   return status;
+}
+
+/** Uzupełnia brakujący ISIN instrumentów GPW na podstawie tickerów z pobranych terminów (ręcznie wpisany zostaje). */
+export function fillIsins(): number {
+  const db = getDb();
+  const byTicker = new Map(
+    (db.prepare("SELECT ticker, isin FROM company_events WHERE isin IS NOT NULL GROUP BY ticker").all() as { ticker: string; isin: string }[]).map(
+      (r) => [r.ticker, r.isin],
+    ),
+  );
+  const upd = db.prepare("UPDATE instruments SET isin = ? WHERE id = ? AND (isin IS NULL OR isin = '')");
+  let n = 0;
+  for (const i of listInstruments()) {
+    if (i.kind === "BOND" || i.isin) continue;
+    const t = gpwTicker(i.symbol, i.quote_symbol, i.currency);
+    const isin = t ? byTicker.get(t) : undefined;
+    if (isin) n += upd.run(isin, i.id).changes;
+  }
+  return n;
 }
 
 export function gpwSyncStatus(): GpwSyncStatus | null {
