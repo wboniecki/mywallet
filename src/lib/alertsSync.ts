@@ -1,5 +1,16 @@
 // Alerty: ustawienia, ocena warunków na danych z bazy, zdarzenia.
-import { AlertCondition, AlertSettings, builtinConditions, DEFAULT_ALERT_SETTINGS, newlyActive } from "./alerts";
+import {
+  AlertCondition,
+  AlertRule,
+  AlertSettings,
+  averagePrices,
+  builtinConditions,
+  customConditions,
+  DEFAULT_ALERT_SETTINGS,
+  newlyActive,
+  RuleDir,
+  RuleType,
+} from "./alerts";
 import { getDb, getSetting, setSetting } from "./db";
 import { PricePoint } from "./history";
 import { computePositions } from "./portfolio";
@@ -42,7 +53,12 @@ function loadPrices(): Map<number, PricePoint[]> {
 export function evaluateAlerts(): { events: number } {
   const db = getDb();
   const input = loadPortfolioInput();
-  const conditions: AlertCondition[] = builtinConditions(computePositions(input), input.instruments, loadPrices(), loadAlertSettings());
+  const positions = computePositions(input);
+  const prices = loadPrices();
+  const conditions: AlertCondition[] = [
+    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys()),
+    ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions)),
+  ];
   const prev = new Map(
     (db.prepare("SELECT key, active, since FROM alert_state").all() as { key: string; active: number; since: string | null }[]).map((r) => [
       r.key,
@@ -64,7 +80,11 @@ export function evaluateAlerts(): { events: number } {
     const del = db.prepare("DELETE FROM alert_state WHERE key = ?");
     for (const k of prev.keys()) if (!keep.has(k)) del.run(k);
     const ins = db.prepare("INSERT INTO alert_events (date, key, instrument_id, kind, message) VALUES (?, ?, ?, ?, ?)");
-    for (const c of fresh) ins.run(day, c.key, c.instrumentId, c.kind, c.message);
+    const fired = db.prepare("UPDATE alert_rules SET triggered_at = ?, enabled = CASE WHEN once = 1 THEN 0 ELSE enabled END WHERE id = ?");
+    for (const c of fresh) {
+      ins.run(day, c.key, c.instrumentId, c.kind, c.message);
+      if (c.key.startsWith("rule:")) fired.run(day, Number(c.key.slice(5)));
+    }
   })();
   setSetting("alerts_last_eval", day);
   return { events: fresh.length };
@@ -112,4 +132,78 @@ export function unreadAlertCount(): number {
 export function markAlertsRead(id?: number) {
   if (id) getDb().prepare("UPDATE alert_events SET read = 1 WHERE id = ?").run(id);
   else getDb().prepare("UPDATE alert_events SET read = 1 WHERE read = 0").run();
+}
+
+// ---------- własne reguły ----------
+
+type RuleRow = { id: number; instrument_id: number; type: string; dir: string; value: number; n: number | null; once: number; enabled: number; triggered_at: string | null };
+
+export type StoredRule = AlertRule & { triggeredAt: string | null; activeNow: boolean };
+
+export function listAlertRules(instrumentId?: number): StoredRule[] {
+  const db = getDb();
+  const rows = (
+    instrumentId
+      ? db.prepare("SELECT * FROM alert_rules WHERE instrument_id = ? ORDER BY id").all(instrumentId)
+      : db.prepare("SELECT * FROM alert_rules ORDER BY id").all()
+  ) as RuleRow[];
+  const active = new Set(
+    (db.prepare("SELECT key FROM alert_state WHERE active = 1 AND key LIKE 'rule:%'").all() as { key: string }[]).map((r) => r.key),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    instrumentId: r.instrument_id,
+    type: r.type as RuleType,
+    dir: r.dir as RuleDir,
+    value: r.value,
+    n: r.n,
+    once: r.once === 1,
+    enabled: r.enabled === 1,
+    triggeredAt: r.triggered_at,
+    activeNow: active.has(`rule:${r.id}`),
+  }));
+}
+
+export function addAlertRule(r: Omit<AlertRule, "id" | "enabled">): number {
+  const res = getDb()
+    .prepare("INSERT INTO alert_rules (instrument_id, type, dir, value, n, once) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(r.instrumentId, r.type, r.dir, r.value, r.n, r.once ? 1 : 0);
+  return Number(res.lastInsertRowid);
+}
+
+export function deleteAlertRule(id: number) {
+  const db = getDb();
+  db.prepare("DELETE FROM alert_rules WHERE id = ?").run(id);
+  db.prepare("DELETE FROM alert_state WHERE key = ?").run(`rule:${id}`);
+}
+
+export function setAlertRuleEnabled(id: number, enabled: boolean) {
+  getDb().prepare("UPDATE alert_rules SET enabled = ? WHERE id = ?").run(enabled ? 1 : 0, id);
+}
+
+// ---------- wyłączenie alertów wbudowanych na instrumencie ----------
+
+export type BuiltinKind = "drawdown" | "below_avg";
+
+function mutedKeys(): Set<string> {
+  return new Set(
+    (getDb().prepare("SELECT instrument_id, kind FROM alert_mutes").all() as { instrument_id: number; kind: string }[]).map(
+      (r) => `${r.kind}:${r.instrument_id}`,
+    ),
+  );
+}
+
+export function mutedKinds(instrumentId: number): Set<BuiltinKind> {
+  return new Set(
+    (getDb().prepare("SELECT kind FROM alert_mutes WHERE instrument_id = ?").all(instrumentId) as { kind: BuiltinKind }[]).map((r) => r.kind),
+  );
+}
+
+export function setMutedKinds(instrumentId: number, kinds: BuiltinKind[]) {
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare("DELETE FROM alert_mutes WHERE instrument_id = ?").run(instrumentId);
+    const ins = db.prepare("INSERT INTO alert_mutes (instrument_id, kind) VALUES (?, ?)");
+    for (const k of kinds) ins.run(instrumentId, k);
+  })();
 }

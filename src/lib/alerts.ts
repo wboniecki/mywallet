@@ -23,7 +23,7 @@ export type AlertCondition = {
   key: string;
   instrumentId: number;
   symbol: string;
-  kind: "drawdown" | "below_avg";
+  kind: "drawdown" | "below_avg" | "custom";
   active: boolean;
   message: string;
   /** data pierwszej sesji, od której warunek jest spełniony (gdy aktywny) */
@@ -71,14 +71,10 @@ export function belowSince(pts: PricePoint[], avg: number, since: string): strin
   return start;
 }
 
-/** Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach. */
-export function builtinConditions(
-  positions: Position[],
-  instruments: Map<number, Instrument>,
-  prices: Map<number, PricePoint[]>,
-  s: AlertSettings,
-): AlertCondition[] {
-  type Agg = { qty: number; costCur: number; costKnown: boolean; firstLot: string | null };
+type Agg = { qty: number; costCur: number; costKnown: boolean; firstLot: string | null };
+
+/** Otwarte pozycje zsumowane po kontach: ilość, koszt w walucie instrumentu, data pierwszego zakupu. */
+function aggregate(positions: Position[]): Map<number, Agg> {
   const agg = new Map<number, Agg>();
   for (const p of positions) {
     if (p.quantity <= 0) continue;
@@ -89,6 +85,26 @@ export function builtinConditions(
     for (const l of p.lots) if (!a.firstLot || l.date < a.firstLot) a.firstLot = l.date;
     agg.set(p.instrumentId, a);
   }
+  return agg;
+}
+
+/** Średnia cena zakupu otwartych pozycji w walucie instrumentu (null, gdy brak pozycji lub koszt w mieszanych walutach). */
+export function averagePrices(positions: Position[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [id, a] of aggregate(positions)) if (a.costKnown && a.qty > 0) out.set(id, a.costCur / a.qty);
+  return out;
+}
+
+/** Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach. */
+export function builtinConditions(
+  positions: Position[],
+  instruments: Map<number, Instrument>,
+  prices: Map<number, PricePoint[]>,
+  s: AlertSettings,
+  /** wyłączone dla instrumentu, klucze "drawdown:ID" / "below_avg:ID" */
+  muted: Set<string> = new Set(),
+): AlertCondition[] {
+  const agg = aggregate(positions);
   const out: AlertCondition[] = [];
   for (const [id, a] of agg) {
     const inst = instruments.get(id);
@@ -96,7 +112,7 @@ export function builtinConditions(
     const pts = prices.get(id) ?? [];
     if (pts.length < 2) continue;
     const last = pts[pts.length - 1];
-    if (s.drawdownOn) {
+    if (s.drawdownOn && !muted.has(`drawdown:${id}`)) {
       const d = drawdownStreak(pts, s.drawdownPct);
       if (d) {
         const active = d.sessions >= s.drawdownSessions;
@@ -111,7 +127,7 @@ export function builtinConditions(
         });
       }
     }
-    if (s.belowAvgOn && a.costKnown && a.qty > 0 && a.firstLot) {
+    if (s.belowAvgOn && !muted.has(`below_avg:${id}`) && a.costKnown && a.qty > 0 && a.firstLot) {
       const avg = a.costCur / a.qty;
       const since = belowSince(pts, avg, a.firstLot);
       const days = since ? daysBetween(since, last.date) : 0;
@@ -134,4 +150,131 @@ export type AlertState = { key: string; active: boolean };
 /** Warunki, które właśnie zaczęły być spełnione (wcześniej nie były albo nie było stanu) – z nich powstają zdarzenia. */
 export function newlyActive(conditions: AlertCondition[], previous: Map<string, boolean>): AlertCondition[] {
   return conditions.filter((c) => c.active && !previous.get(c.key));
+}
+
+// ---------- własne alerty na instrumencie ----------
+
+export type RuleType = "price" | "day_change" | "n_day_change" | "drawdown" | "vs_avg" | "sma_cross";
+export type RuleDir = "above" | "below";
+
+export type AlertRule = {
+  id: number;
+  instrumentId: number;
+  type: RuleType;
+  dir: RuleDir;
+  value: number;
+  n: number | null;
+  once: boolean;
+  enabled: boolean;
+};
+
+export const RULE_TYPES: Record<RuleType, { label: string; needsN?: boolean; unit: string }> = {
+  price: { label: "Kurs", unit: "" },
+  day_change: { label: "Zmiana dzienna", unit: "%" },
+  n_day_change: { label: "Zmiana w ostatnich N dniach", needsN: true, unit: "%" },
+  drawdown: { label: "Spadek od szczytu z 52 tyg.", unit: "%" },
+  vs_avg: { label: "Kurs względem Twojej średniej ceny", unit: "%" },
+  sma_cross: { label: "Kurs względem średniej z N sesji", needsN: true, unit: "" },
+};
+
+/** Opis reguły, np. "Kurs ≤ 45,00 PLN" albo "Zmiana w 30 dniach ≤ −15%". */
+export function describeRule(r: AlertRule, currency: string): string {
+  const v = r.value.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
+  const up = r.dir === "above";
+  switch (r.type) {
+    case "price":
+      return `Kurs ${up ? "≥" : "≤"} ${v} ${currency}`;
+    case "day_change":
+      return `Zmiana dzienna ${up ? "≥ +" : "≤ −"}${v}%`;
+    case "n_day_change":
+      return `Zmiana w ${r.n} dniach ${up ? "≥ +" : "≤ −"}${v}%`;
+    case "drawdown":
+      return `Spadek od szczytu z 52 tyg. ≥ ${v}%`;
+    case "vs_avg":
+      return `Kurs ${v}% ${up ? "powyżej" : "poniżej"} Twojej średniej ceny`;
+    case "sma_cross":
+      return `Kurs ${up ? "powyżej" : "poniżej"} średniej z ${r.n} sesji`;
+  }
+}
+
+function closeOnOrBefore(pts: PricePoint[], date: string): PricePoint | null {
+  for (let i = pts.length - 1; i >= 0; i--) if (pts[i].date <= date) return pts[i];
+  return null;
+}
+
+/** Warunki własnych reguł (tylko włączonych), oceniane na ostatnim kursie instrumentu. */
+export function customConditions(
+  rules: AlertRule[],
+  instruments: Map<number, Instrument>,
+  prices: Map<number, PricePoint[]>,
+  avgPrices: Map<number, number>,
+): AlertCondition[] {
+  const out: AlertCondition[] = [];
+  for (const r of rules) {
+    if (!r.enabled) continue;
+    const inst = instruments.get(r.instrumentId);
+    const pts = prices.get(r.instrumentId) ?? [];
+    if (!inst || !pts.length) continue;
+    const last = pts[pts.length - 1];
+    const cur = inst.currency;
+    const up = r.dir === "above";
+    let active = false;
+    let detail = "";
+    switch (r.type) {
+      case "price":
+        active = up ? last.close >= r.value : last.close <= r.value;
+        detail = `kurs ${fmtPrice(last.close)} ${cur}`;
+        break;
+      case "day_change": {
+        if (pts.length < 2) continue;
+        const ch = (last.close / pts[pts.length - 2].close - 1) * 100;
+        active = up ? ch >= r.value : ch <= -r.value;
+        detail = `zmiana ${ch >= 0 ? "+" : ""}${fmtPct(ch)}`;
+        break;
+      }
+      case "n_day_change": {
+        const d = new Date(last.date + "T00:00:00Z");
+        d.setUTCDate(d.getUTCDate() - (r.n ?? 0));
+        const ref = closeOnOrBefore(pts, d.toISOString().slice(0, 10));
+        if (!ref || ref === last) continue;
+        const ch = (last.close / ref.close - 1) * 100;
+        active = up ? ch >= r.value : ch <= -r.value;
+        detail = `zmiana w ${r.n} dniach ${ch >= 0 ? "+" : ""}${fmtPct(ch)}`;
+        break;
+      }
+      case "drawdown": {
+        const dd = drawdownStreak(pts, r.value);
+        if (!dd) continue;
+        active = dd.drawdown * 100 >= r.value;
+        detail = `${fmtPct(dd.drawdown * 100)} poniżej szczytu ${fmtPrice(dd.peak)} ${cur}`;
+        break;
+      }
+      case "vs_avg": {
+        const avg = avgPrices.get(r.instrumentId);
+        if (!avg) continue;
+        const diff = (last.close / avg - 1) * 100;
+        active = up ? diff >= r.value : diff <= -r.value;
+        detail = `kurs ${fmtPrice(last.close)} ${cur}, średnia ${fmtPrice(avg)} (${diff >= 0 ? "+" : ""}${fmtPct(diff)})`;
+        break;
+      }
+      case "sma_cross": {
+        const n = r.n ?? 0;
+        if (n < 2 || pts.length < n) continue;
+        const sma = pts.slice(-n).reduce((s, p) => s + p.close, 0) / n;
+        active = up ? last.close > sma : last.close < sma;
+        detail = `kurs ${fmtPrice(last.close)} ${cur}, średnia ${fmtPrice(sma)}`;
+        break;
+      }
+    }
+    out.push({
+      key: `rule:${r.id}`,
+      instrumentId: r.instrumentId,
+      symbol: inst.symbol,
+      kind: "custom",
+      active,
+      since: active ? last.date : null,
+      message: `${describeRule(r, cur)}: ${detail}`,
+    });
+  }
+  return out;
 }

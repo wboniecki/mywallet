@@ -6,7 +6,7 @@ import { markAlertsReadAction, saveAlertSettingsAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 const fmtDate = (d: string) => d.split("-").reverse().join(".");
-const KIND: Record<string, string> = { drawdown: "Długi dołek", below_avg: "Pod średnią ceną" };
+const KIND: Record<string, string> = { drawdown: "Długi dołek", below_avg: "Pod średnią ceną", custom: "Własny" };
 
 export default function AlertsPage() {
   evaluateAlertsIfStale();
@@ -78,7 +78,8 @@ export default function AlertsPage() {
       <section className="panel">
         <h2>Alerty wbudowane</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji).
+          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji). Własne alerty (kurs, zmiana, średnia z N sesji i inne)
+          dodajesz na stronie instrumentu.
         </p>
         <StatusForm action={saveAlertSettingsAction} submit="Zapisz" className="alert-settings">
           <label className="check">

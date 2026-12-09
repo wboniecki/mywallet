@@ -52,6 +52,8 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
   - *Długi dołek*: kurs co najmniej 20% poniżej szczytu z 52 tygodni przez co najmniej 20 sesji z rzędu.
   - *Pod średnią ceną*: kurs poniżej średniej ceny zakupu dłużej niż 60 dni.
   
+  - *Własne alerty* na stronie instrumentu (dodawanie, wyłączanie, usuwanie): kurs ≥ / ≤ X, zmiana dzienna, zmiana w ostatnich N dniach, spadek od szczytu z 52 tygodni, kurs względem średniej ceny zakupu, kurs powyżej / poniżej średniej z N sesji. Alert może być jednorazowy (wyłącza się po odpaleniu) albo stały. Tam też można wyłączyć alerty wbudowane dla pojedynczego instrumentu.
+  
   Progi i włączenie zmienia się na stronie *Alerty*. Zdarzenie powstaje, gdy warunek zaczyna być spełniony. Warunki spełnione teraz są na pulpicie, a zdarzenia z ostatnich 30 dni na stronie *Alerty*. Liczba nieprzeczytanych jest przy pozycji *Alerty* w menu.
 - **Kopie zapasowe**: codzienna kopia bazy do osobnego katalogu z rotacją (domyślnie 30 dni) oraz przycisk *Zrób kopię teraz* w *Kursy i kopie*.
 - **Logowanie** jednym hasłem.
