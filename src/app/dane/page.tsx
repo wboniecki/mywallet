@@ -62,8 +62,8 @@ export default function DataPage() {
       <section className="panel">
         <h2>Terminy raportów i dywidend GPW</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Z <a href="https://strefainwestorow.pl/dane/raporty/lista-publikacji-raportow-okresowych" target="_blank" rel="noopener noreferrer">listy publikacji raportów</a>{" "}
-          (najbliższe 7 dni) i <a href="https://strefainwestorow.pl/dane/dywidendy/lista-dywidend" target="_blank" rel="noopener noreferrer">listy dywidend</a> na
+          Z <a href="https://strefainwestorow.pl/dane/raporty/lista-publikacji-raportow-okresowych/all" target="_blank" rel="noopener noreferrer">listy zapowiedzianych raportów</a>{" "}
+          (wszystkie zapowiedziane terminy) i <a href="https://strefainwestorow.pl/dane/dywidendy/lista-dywidend" target="_blank" rel="noopener noreferrer">listy dywidend</a> na
           strefainwestorow.pl. Pobierane w niedzielę razem z kursami. Spółki dopasowywane po tickerze GPW (np. PKN.WA, PKN.PL).
         </p>
         {gpw ? (

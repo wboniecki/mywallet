@@ -2,7 +2,7 @@
 // Strony nie mają API: czytamy tabele HTML, kolumny rozpoznajemy po nagłówkach, więc drobne zmiany układu nie psują odczytu.
 
 export const STREFA = "https://strefainwestorow.pl";
-export const REPORTS_URL = `${STREFA}/dane/raporty/lista-publikacji-raportow-okresowych`;
+export const REPORTS_URL = `${STREFA}/dane/raporty/lista-publikacji-raportow-okresowych/all`;
 export const DIVIDENDS_URL = `${STREFA}/dane/dywidendy/lista-dywidend`;
 
 export type CompanyEvent = {
