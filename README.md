@@ -36,7 +36,7 @@ Obraz budowany jest automatycznie przez GitHub Actions przy każdym wypchnięciu
 
 **Aktualizacja**: w Unraid *Check for updates → Apply update* (lub automatycznie przez Watchtower).
 
-**Kontener testowy**: dodaj drugi kontener z tego samego szablonu z innym portem (np. 3001), innymi katalogami `/data` i `/backups` oraz `ALLOW_DB_RESET=true`. Na nim możesz czyścić bazę i sprawdzać import, a kontener z prawdziwym portfelem zostaje nietknięty.
+**Kontener testowy**: dodaj drugi kontener z tego samego szablonu z innym portem (np. 3001), innymi katalogami `/data` i `/backups` oraz `ALLOW_DB_RESET=true`. Taki kontener ma pomarańczowy pasek „KONTENER TESTOWY” i „TEST” w tytule karty. Na nim możesz czyścić bazę i sprawdzać import, a kontener z prawdziwym portfelem zostaje nietknięty.
 
 **Przywracanie kopii**: zatrzymaj kontener, podmień `mywallet.db` w katalogu `/data` na wybrany plik z `/backups` (usuń też ewentualne `mywallet.db-wal` i `mywallet.db-shm`), uruchom kontener.
 

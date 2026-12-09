@@ -7,16 +7,24 @@ import NavMenu from "@/components/NavMenu";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "mywallet", description: "Portfel akcji i obligacji" };
+/** Kontener testowy rozpoznajemy po ALLOW_DB_RESET=true (na LIVE tej zmiennej się nie ustawia). */
+const isTest = () => process.env.ALLOW_DB_RESET === "true";
+
+export function generateMetadata(): Metadata {
+  return { title: isTest() ? "TEST · mywallet" : "mywallet", description: "Portfel akcji i obligacji" };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const test = isTest();
   return (
     <html lang="pl">
-      <body>
+      <body className={test ? "env-test" : undefined}>
+        {test && <div className="test-banner">KONTENER TESTOWY · zmiany tutaj nie dotyczą prawdziwego portfela</div>}
         <header className="top">
           <div className="top-inner">
             <Link href="/" className="brand">
               my<span>wallet</span>
+              {test && <span className="test-badge">TEST</span>}
             </Link>
             <nav className="nav">
               <Link href="/">Pulpit</Link>
