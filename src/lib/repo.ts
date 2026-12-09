@@ -11,6 +11,7 @@ export type InstrumentRow = {
   quote_symbol: string | null;
   bond_type: string | null;
   nominal: number | null;
+  bond_margin?: number | null;
 };
 export type TxRow = {
   id: number;

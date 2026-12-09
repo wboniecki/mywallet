@@ -116,3 +116,79 @@ export function daysBetween(a: string, b: string): number {
 export function purchaseDateFromMaturity(type: BondType, maturity: string): string {
   return addMonths(parseDate(maturity), -BOND_TYPES[type].termMonths).toISOString().slice(0, 10);
 }
+
+/** Numer okresu odsetkowego (od 1), który trwa w dniu `asOf` dla obligacji kupionej `purchaseDate`; null po wykupie. */
+export function currentPeriod(type: BondType, purchaseDate: string, asOf: string): { no: number; start: string } | null {
+  const spec = BOND_TYPES[type];
+  const start = parseDate(purchaseDate);
+  const at = parseDate(asOf);
+  const periods = Math.ceil(spec.termMonths / spec.periodMonths);
+  for (let no = 1; no <= periods; no++) {
+    const end = addMonths(start, spec.periodMonths * no);
+    if (at < end) return { no, start: addMonths(start, spec.periodMonths * (no - 1)).toISOString().slice(0, 10) };
+  }
+  return null;
+}
+
+/** Czy znamy stawki wszystkich okresów od 1 do bieżącego (dla każdej partii). */
+export function ratesCover(type: BondType, lots: { date: string }[], asOf: string, rates: Record<number, number>): boolean {
+  for (const l of lots) {
+    const cur = currentPeriod(type, l.date, asOf);
+    const last = cur ? cur.no : Math.ceil(BOND_TYPES[type].termMonths / BOND_TYPES[type].periodMonths);
+    for (let p = 1; p <= last; p++) if (rates[p] === undefined) return false;
+  }
+  return true;
+}
+
+export type BondWarning = { instrumentId: number; symbol: string; text: string };
+
+/**
+ * Ostrzeżenia o oprocentowaniu posiadanych obligacji:
+ * brak stawki na bieżący okres (liczymy wtedy po ostatniej znanej) oraz rozjazd wyliczenia z wyceną z wyciągu.
+ */
+export function bondWarnings(opts: {
+  instrumentId: number;
+  symbol: string;
+  type: BondType;
+  nominal: number;
+  lots: { date: string; quantity: number }[];
+  rates: Record<number, number>;
+  asOf: string;
+  /** najnowsza wycena z wyciągu / ręczna: cena za sztukę */
+  statement?: { date: string; close: number } | null;
+  tolerance?: number;
+}): BondWarning[] {
+  const out: BondWarning[] = [];
+  const w = (text: string) => out.push({ instrumentId: opts.instrumentId, symbol: opts.symbol, text });
+  const fmtDate = (d: string) => d.split("-").reverse().join(".");
+  const unit = BOND_TYPES[opts.type].periodMonths === 1 ? "miesiąc" : "rok";
+  if (Object.keys(opts.rates).length === 0) {
+    w(opts.statement ? `brak oprocentowania, wartość z wyciągu z ${fmtDate(opts.statement.date)}` : "brak oprocentowania, wartość liczona po koszcie");
+    return out;
+  }
+  const missing = new Map<number, string>();
+  for (const l of opts.lots) {
+    const cur = currentPeriod(opts.type, l.date, opts.asOf);
+    if (cur && opts.rates[cur.no] === undefined && !missing.has(cur.no)) missing.set(cur.no, cur.start);
+  }
+  for (const [no, start] of [...missing].sort((a, b) => a[0] - b[0])) {
+    const r = rateForPeriod(opts.rates, no);
+    w(`brak oprocentowania na ${no}. ${unit} (od ${fmtDate(start)}), liczę po ${String(r).replace(".", ",")}%`);
+  }
+  const st = opts.statement;
+  if (st && st.close > 0) {
+    const held = opts.lots.filter((l) => l.date <= st.date && l.quantity > 0);
+    const qty = held.reduce((s, l) => s + l.quantity, 0);
+    if (qty > 0 && ratesCover(opts.type, held, st.date, opts.rates)) {
+      let total = 0;
+      for (const l of held) total += (bondUnitValue({ type: opts.type, nominal: opts.nominal, purchaseDate: l.date, asOf: st.date, rates: opts.rates }) ?? 0) * l.quantity;
+      const calc = total / qty;
+      const diff = calc / st.close - 1;
+      if (Math.abs(diff) > (opts.tolerance ?? 0.005))
+        w(
+          `wyliczona wartość sztuki na ${fmtDate(st.date)} to ${calc.toFixed(2).replace(".", ",")} zł, a wyciąg podaje ${st.close.toFixed(2).replace(".", ",")} zł (${diff > 0 ? "+" : ""}${(diff * 100).toFixed(1).replace(".", ",")}%); sprawdź stawki`,
+        );
+    }
+  }
+  return out;
+}

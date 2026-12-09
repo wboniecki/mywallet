@@ -193,16 +193,18 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
       if (!inst) continue;
       const px = priceAt(inst.id, day);
       if (inst.kind === "BOND") {
-        if (px !== null) {
+        const bt = (inst.bondType as BondType | null) ?? detectBondType(inst.symbol);
+        const rates = input.bondRates.get(inst.id) ?? {};
+        // wycena z wyciągu tylko dla serii bez oprocentowania (jak w tabeli pozycji)
+        if (px !== null && (!bt || Object.keys(rates).length === 0)) {
           value += px * p.quantity;
           continue;
         }
-        const bt = (inst.bondType as BondType | null) ?? detectBondType(inst.symbol);
         let total = 0;
         let ok = Boolean(bt);
         if (bt)
           for (const lot of p.lots) {
-            const v = bondUnitValue({ type: bt, nominal: inst.nominal ?? 100, purchaseDate: lot.date, asOf: day, rates: input.bondRates.get(inst.id) ?? {} });
+            const v = bondUnitValue({ type: bt, nominal: inst.nominal ?? 100, purchaseDate: lot.date, asOf: day, rates });
             if (v === null) {
               ok = false;
               break;
