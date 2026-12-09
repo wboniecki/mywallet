@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belowSince, builtinConditions, DEFAULT_ALERT_SETTINGS, drawdownStreak, newlyActive } from "@/lib/alerts";
+import { belowSince, builtinConditions, customConditions, DEFAULT_ALERT_SETTINGS, drawdownStreak, newlyActive } from "@/lib/alerts";
 import { Instrument, Position } from "@/lib/portfolio";
 
 // zmyślone kursy, tylko do testów
@@ -104,5 +104,48 @@ describe("warunki wbudowane", () => {
       ["b", false],
     ]);
     expect(newlyActive([cond("a", true), cond("b", true), cond("c", true), cond("d", false)], prev).map((c) => c.key)).toEqual(["b", "c"]);
+  });
+});
+
+describe("własne alerty", () => {
+  const instruments = new Map([[1, { id: 1, symbol: "AAA", name: null, kind: "STOCK" as const, currency: "PLN", bondType: null, nominal: null }]]);
+  // 100 przez 40 dni, potem 90, ostatnia sesja 85
+  const pts = series([...new Array(40).fill(100), 90, 90, 85]);
+  const prices = new Map([[1, pts]]);
+  const rule = (o: Partial<import("@/lib/alerts").AlertRule>) => ({
+    id: 1,
+    instrumentId: 1,
+    type: "price" as const,
+    dir: "below" as const,
+    value: 0,
+    n: null,
+    once: false,
+    enabled: true,
+    ...o,
+  });
+  const run = (o: Partial<import("@/lib/alerts").AlertRule>, avg = new Map<number, number>()) =>
+    customConditions([rule(o)], instruments, prices, avg)[0];
+
+  it("kurs, zmiana dzienna, zmiana w N dniach", () => {
+    expect(run({ value: 86 }).active).toBe(true);
+    expect(run({ value: 84 }).active).toBe(false);
+    expect(run({ dir: "above", value: 85 }).active).toBe(true);
+    expect(run({ type: "day_change", value: 5 }).active).toBe(true); // -5,6%
+    expect(run({ type: "day_change", value: 6 }).active).toBe(false);
+    expect(run({ type: "n_day_change", value: 15, n: 10 }).active).toBe(true); // 100 -> 85
+    expect(run({ type: "n_day_change", value: 15, n: 10 }).message).toContain("Zmiana w 10 dniach ≤ −15%");
+  });
+
+  it("spadek od szczytu, średnia cena, średnia z N sesji", () => {
+    expect(run({ type: "drawdown", value: 15 }).active).toBe(true);
+    expect(run({ type: "drawdown", value: 16 }).active).toBe(false);
+    expect(run({ type: "vs_avg", value: 10 }, new Map([[1, 100]])).active).toBe(true);
+    expect(run({ type: "vs_avg", value: 10 })).toBeUndefined(); // bez pozycji nie ma średniej
+    expect(run({ type: "sma_cross", n: 20 }).active).toBe(true); // 85 < średnia
+    expect(run({ type: "sma_cross", dir: "above", n: 20 }).active).toBe(false);
+  });
+
+  it("wyłączone reguły pomijane", () => {
+    expect(customConditions([rule({ value: 86, enabled: false })], instruments, prices, new Map())).toEqual([]);
   });
 });

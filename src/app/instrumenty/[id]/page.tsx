@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import AlertRuleForm from "@/components/AlertRuleForm";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import StatusForm from "@/components/StatusForm";
 import TransactionsTable from "@/components/TransactionsTable";
@@ -6,12 +7,23 @@ import PriceChart, { TradeMark } from "@/components/PriceChart";
 import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
+import { describeRule } from "@/lib/alerts";
+import { listAlertRules } from "@/lib/alertsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
 import { quoteLinks } from "@/lib/symbols";
 import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
-import { deleteInstrument, deletePrice, saveInstrument, saveInstrumentPortfolios, savePrice } from "../../actions";
+import {
+  addAlertRuleAction,
+  deleteAlertRuleAction,
+  deleteInstrument,
+  deletePrice,
+  saveInstrument,
+  saveInstrumentPortfolios,
+  savePrice,
+  toggleAlertRuleAction,
+} from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +52,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const open = history.length > 1 ? computePositions(loadPortfolioInput()).filter((p) => p.instrumentId === id && p.quantity > 0) : [];
   const openQty = open.reduce((s, p) => s + p.quantity, 0);
   const avgPrice = open.length && open.every((p) => p.costCur !== null) && openQty > 0 ? open.reduce((s, p) => s + (p.costCur ?? 0), 0) / openQty : null;
+  const rules = inst.kind === "BOND" ? [] : listAlertRules(id);
+  const fmtDate = (d: string) => d.split("-").reverse().join(".");
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
   const accounts = listAccounts();
   const portfolios = listPortfolios();
@@ -83,6 +97,48 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
       </div>
 
       {history.length > 1 && <PriceChart points={history} trades={marks} avgPrice={avgPrice} currency={inst.currency} />}
+
+      {inst.kind !== "BOND" && (
+        <section className="panel">
+          <div className="chart-head">
+            <h2 style={{ margin: 0 }}>Alerty</h2>
+            <Link className="small" href="/alerty">
+              Wszystkie alerty
+            </Link>
+          </div>
+          {rules.length === 0 ? (
+            <p className="muted small" style={{ marginBottom: 0 }}>
+              Brak własnych alertów dla tego instrumentu. Alerty wbudowane (długi dołek, pod średnią ceną) działają dla wszystkich pozycji.
+            </p>
+          ) : (
+            <ul className="list" style={{ marginTop: 8 }}>
+              {rules.map((r) => (
+                <li key={r.id}>
+                  <span>
+                    {describeRule(r, inst.currency)}
+                    {r.once && <span className="chip">jednorazowy</span>}
+                    {r.activeNow && r.enabled && <span className="chip warn">spełniony</span>}
+                    {!r.enabled && <span className="chip">wyłączony</span>}
+                    {r.triggeredAt && <span className="muted small"> · ostatnio {fmtDate(r.triggeredAt)}</span>}
+                  </span>
+                  <span className="row-actions">
+                    <form action={toggleAlertRuleAction}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="enabled" value={r.enabled ? "0" : "1"} />
+                      <button className="link small">{r.enabled ? "wyłącz" : "włącz"}</button>
+                    </form>
+                    <form action={deleteAlertRuleAction}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <button className="link small">usuń</button>
+                    </form>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <AlertRuleForm action={addAlertRuleAction} instrumentId={id} currency={inst.currency} hasAvg={avgPrice !== null} />
+        </section>
+      )}
 
       <section className="panel scroll">
         <h2>Transakcje</h2>

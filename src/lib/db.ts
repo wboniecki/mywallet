@@ -210,6 +210,21 @@ const MIGRATIONS: Migration[] = [
   );
   CREATE INDEX alert_events_date ON alert_events(date);
   `,
+  // 10: własne alerty na instrumencie
+  `
+  CREATE TABLE alert_rules (
+    id INTEGER PRIMARY KEY,
+    instrument_id INTEGER NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    dir TEXT NOT NULL DEFAULT 'below',
+    value REAL NOT NULL,
+    n INTEGER,
+    once INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    triggered_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];
 
 declare global {

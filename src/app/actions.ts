@@ -816,3 +816,40 @@ export async function markAlertsReadAction(fd: FormData): Promise<void> {
   markAlertsRead(id > 0 ? id : undefined);
   revalidateAll();
 }
+
+export async function addAlertRuleAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const { RULE_TYPES } = await import("@/lib/alerts");
+  const { addAlertRule, evaluateAlerts } = await import("@/lib/alertsSync");
+  const instrumentId = Number(fd.get("instrumentId"));
+  const type = str(fd, "type") as keyof typeof RULE_TYPES;
+  if (!instrumentId || !RULE_TYPES[type]) return { error: "Wybierz rodzaj alertu." };
+  const dir = str(fd, "dir") === "above" ? "above" : "below";
+  const value = type === "sma_cross" ? 0 : parseNumber(fd.get("value"));
+  if (value == null || value < 0 || (type !== "price" && value > 1000)) return { error: "Podaj prawidłową wartość progu." };
+  if (type !== "sma_cross" && value <= 0) return { error: "Próg musi być większy od zera." };
+  let n: number | null = null;
+  if (RULE_TYPES[type].needsN) {
+    n = Math.round(parseNumber(fd.get("n")) ?? 0);
+    if (n < 2 || n > 1000) return { error: "N musi być od 2 do 1000." };
+  }
+  addAlertRule({ instrumentId, type, dir: type === "drawdown" ? "below" : dir, value, n, once: fd.get("once") === "on" });
+  const r = evaluateAlerts();
+  revalidateAll();
+  return { ok: r.events ? "Dodano. Warunek jest już spełniony, alert pojawił się na liście." : "Dodano alert." };
+}
+
+export async function deleteAlertRuleAction(fd: FormData): Promise<void> {
+  await requireAuth();
+  const { deleteAlertRule } = await import("@/lib/alertsSync");
+  deleteAlertRule(Number(fd.get("id")));
+  revalidateAll();
+}
+
+export async function toggleAlertRuleAction(fd: FormData): Promise<void> {
+  await requireAuth();
+  const { evaluateAlerts, setAlertRuleEnabled } = await import("@/lib/alertsSync");
+  setAlertRuleEnabled(Number(fd.get("id")), fd.get("enabled") === "1");
+  evaluateAlerts();
+  revalidateAll();
+}
