@@ -32,6 +32,10 @@ export function saveAlertSettings(s: AlertSettings) {
   setSetting("alert_settings", JSON.stringify(s));
 }
 
+function watchedIds(): Set<number> {
+  return new Set((getDb().prepare("SELECT id FROM instruments WHERE watched = 1").all() as { id: number }[]).map((r) => r.id));
+}
+
 function loadPrices(): Map<number, PricePoint[]> {
   const out = new Map<number, PricePoint[]>();
   for (const r of getDb().prepare("SELECT instrument_id, date, close FROM prices ORDER BY instrument_id, date").all() as {
@@ -56,7 +60,7 @@ export function evaluateAlerts(): { events: number } {
   const positions = computePositions(input);
   const prices = loadPrices();
   const conditions: AlertCondition[] = [
-    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys()),
+    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys(), watchedIds()),
     ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions)),
   ];
   const prev = new Map(

@@ -208,12 +208,19 @@ export async function saveInstrument(_: FormState, fd: FormData): Promise<FormSt
   return { ok: "Zapisano." };
 }
 
+/** Usuwa instrument bez transakcji (kursy, alerty i portfele kaskadowo) i znacznik pobranej historii, bo id może zostać użyte ponownie. */
+function dropInstrument(id: number) {
+  const db = getDb();
+  db.prepare("DELETE FROM instruments WHERE id = ?").run(id);
+  db.prepare("DELETE FROM settings WHERE key = ?").run(`price_history_from:${id}`);
+}
+
 export async function deleteInstrument(fd: FormData) {
   await requireAuth();
   const id = Number(fd.get("id"));
   const db = getDb();
   const used = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE instrument_id = ?").get(id) as { n: number };
-  if (used.n === 0) db.prepare("DELETE FROM instruments WHERE id = ?").run(id);
+  if (used.n === 0) dropInstrument(id);
   revalidateAll();
   redirect("/instrumenty");
 }
@@ -877,4 +884,96 @@ export async function syncGpwEventsAction(): Promise<FormState> {
   revalidateAll();
   const msg = `Pobrano terminy raportów: ${r.reports}, terminy dywidend: ${r.dividends}.`;
   return r.errors.length ? { error: `${msg} Problemy: ${r.errors.join("; ")}` } : { ok: msg };
+}
+
+// ---------- obserwowane ----------
+
+export type WatchState = FormState & {
+  preview?: { symbol: string; quoteSymbol: string; name: string | null; currency: string; close: number; date: string; kind: "STOCK" | "ETF" };
+  addedId?: number;
+};
+
+/** Formularz „Dodaj do obserwowanych”: intent=check pokazuje, co znalazł Yahoo, intent=add zapisuje. */
+export async function watchAction(_: WatchState, fd: FormData): Promise<WatchState> {
+  await requireAuth();
+  const { parseTickerInput } = await import("@/lib/symbols");
+  const { fetchYahoo } = await import("@/lib/quotes");
+  const parsed = parseTickerInput(str(fd, "ticker"));
+  if ("error" in parsed) return { error: parsed.error };
+  const db = getDb();
+  const existing = db.prepare("SELECT id, quote_symbol, watched, kind FROM instruments WHERE symbol = ?").get(parsed.symbol) as
+    | { id: number; quote_symbol: string | null; watched: number; kind: string }
+    | undefined;
+  if (existing?.kind === "BOND") return { error: "Obligacji nie da się obserwować (nie mają notowań)." };
+  if (existing?.watched) return { error: `${parsed.symbol} jest już na liście obserwowanych.`, addedId: existing.id };
+  // symbol Yahoo: ręczna poprawka > zapisany w istniejącym instrumencie > wyliczony z tickera
+  const quoteSymbol = str(fd, "quote_symbol") ? normalizeQuoteSymbol(str(fd, "quote_symbol")) : existing?.quote_symbol || parsed.quoteSymbol;
+  let q;
+  try {
+    q = await fetchYahoo(quoteSymbol);
+  } catch (e) {
+    return { error: `Nie udało się pobrać kursu z Yahoo: ${(e as Error).message}` };
+  }
+  if (!q) return { error: `Yahoo nie zna symbolu „${quoteSymbol}”. Wpisz poprawny symbol Yahoo (np. DAD.WA) w polu „Symbol Yahoo”.` };
+  const currency = q.currency || parsed.currency || "PLN";
+  if (!CURRENCIES.includes(currency)) return { error: `Notowania są w ${currency}, a aplikacja obsługuje tylko: ${CURRENCIES.join(", ")}.` };
+  const kind = q.instrumentType === "ETF" ? "ETF" : "STOCK";
+  const preview = { symbol: parsed.symbol, quoteSymbol, name: q.name ?? null, currency, close: q.close, date: q.date, kind } as const;
+  if (str(fd, "intent") !== "add") return { preview };
+
+  let id: number;
+  if (existing) {
+    id = existing.id;
+    // istniejący instrument (np. z transakcji) zostaje bez zmian, dostaje tylko flagę
+    db.prepare("UPDATE instruments SET watched = 1, quote_symbol = COALESCE(NULLIF(quote_symbol, ''), ?) WHERE id = ?").run(quoteSymbol, id);
+  } else {
+    id = Number(
+      db
+        .prepare("INSERT INTO instruments(symbol, name, kind, currency, quote_symbol, watched) VALUES(?, ?, ?, ?, ?, 1)")
+        .run(parsed.symbol, preview.name, kind, currency, quoteSymbol).lastInsertRowid,
+    );
+  }
+  const problems = await afterWatch(id);
+  revalidateAll();
+  return problems
+    ? { error: `Dodano ${parsed.symbol}, ale: ${problems}`, addedId: id }
+    : { ok: `Dodano ${parsed.symbol} do obserwowanych.`, addedId: id };
+}
+
+/** Po dodaniu do obserwowanych: historia kursu z roku, ISIN (GPW), ocena alertów. Zwraca opis problemów albo "". */
+async function afterWatch(id: number): Promise<string> {
+  const { syncPriceHistory } = await import("@/lib/marketHistory");
+  const { fillIsins } = await import("@/lib/gpwEventsSync");
+  const { evaluateAlerts } = await import("@/lib/alertsSync");
+  const h = await syncPriceHistory(id);
+  try {
+    fillIsins();
+  } catch {
+    /* terminy GPW mogą jeszcze nie być pobrane */
+  }
+  evaluateAlerts();
+  return h.errors.join("; ");
+}
+
+/** Przycisk „Obserwuj” / „Przestań obserwować” na stronie instrumentu. */
+export async function setWatchedAction(fd: FormData): Promise<void> {
+  await requireAuth();
+  const id = Number(fd.get("id"));
+  const on = fd.get("on") === "1";
+  getDb().prepare("UPDATE instruments SET watched = ? WHERE id = ? AND kind <> 'BOND'").run(on ? 1 : 0, id);
+  if (on) await afterWatch(id);
+  else (await import("@/lib/alertsSync")).evaluateAlerts();
+  revalidateAll();
+}
+
+/** Usunięcie z listy obserwowanych: instrument bez transakcji znika razem z kursami i alertami, pozostałe tracą tylko flagę. */
+export async function removeWatchedAction(fd: FormData): Promise<void> {
+  await requireAuth();
+  const id = Number(fd.get("id"));
+  const db = getDb();
+  const used = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE instrument_id = ?").get(id) as { n: number };
+  if (used.n === 0) dropInstrument(id);
+  else db.prepare("UPDATE instruments SET watched = 0 WHERE id = ?").run(id);
+  (await import("@/lib/alertsSync")).evaluateAlerts();
+  revalidateAll();
 }

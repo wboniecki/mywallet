@@ -48,8 +48,9 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
   - Data zakupu jest liczona z daty wykupu, a cena to 100 zł za obligację.
   - Do każdej partii dodawana jest wpłata, więc saldo konta obligacji wynosi zero.
   - Wartość z wyciągu można zapisać jako kurs serii.
-- **Alerty** (akcje i ETF-y, sprawdzane po każdym odświeżeniu kursów):
-  - *Długi dołek*: kurs co najmniej 20% poniżej szczytu z 52 tygodni przez co najmniej 20 sesji z rzędu.
+- **Obserwowane**: instrumenty śledzone bez pozycji w portfelu. Dodaje się je na stronie *Obserwowane* tickerem w stylu XTB (`PKN.PL`, `AAPL.US`), TradingView (`GPW:PKN`, `NASDAQ:AAPL`) albo Yahoo (`PKN.WA`), z opcjonalnym symbolem Yahoo dla wyjątków. *Sprawdź* pokazuje nazwę i ostatni kurs z Yahoo przed zapisaniem. Istniejący instrument dodaje się przyciskiem *Obserwuj* na jego stronie. Kursy obserwowanych pobierają się codziennie (historia od roku wstecz), a tabela pokazuje kurs, zmianę 1D / 1M / 3M, odległość od szczytu z 52 tygodni, alerty i najbliższy termin GPW. Usunięcie z listy instrumentu bez transakcji kasuje go razem z kursami i alertami.
+- **Alerty** (akcje i ETF-y w portfelu i obserwowane, sprawdzane po każdym odświeżeniu kursów):
+  - *Długi dołek*: kurs co najmniej 20% poniżej szczytu z 52 tygodni przez co najmniej 20 sesji z rzędu (także dla obserwowanych).
   - *Pod średnią ceną*: kurs poniżej średniej ceny zakupu dłużej niż 60 dni.
   
   - *Własne alerty* na stronie instrumentu (dodawanie, wyłączanie, usuwanie): kurs ≥ / ≤ X, zmiana dzienna, zmiana w ostatnich N dniach, spadek od szczytu z 52 tygodni, kurs względem średniej ceny zakupu, kurs powyżej / poniżej średniej z N sesji. Alert może być jednorazowy (wyłącza się po odpaleniu) albo stały. Tam też można wyłączyć alerty wbudowane dla pojedynczego instrumentu.
@@ -117,7 +118,7 @@ Struktura:
 - `src/lib/portfolio.ts` – obliczenia pozycji i podsumowania (czyste funkcje, testowane),
 - `src/lib/bonds.ts` – wycena obligacji skarbowych, `bondAuto.ts` / `bondAutoSync.ts` – oprocentowanie z inflacji GUS i stopy NBP, `bondChecks.ts` – ostrzeżenia,
 - `src/lib/bondStatement.ts` – odczyt wyciągu Pekao,
-- `src/lib/alerts.ts`, `src/lib/alertsSync.ts` – warunki alertów i zdarzenia,
+- `src/lib/alerts.ts`, `src/lib/alertsSync.ts` – warunki alertów i zdarzenia, `src/lib/watchlist.ts` – lista obserwowanych,
 - `src/lib/dashboard.ts` – obliczenia pulpitu, `src/lib/scope.ts` – wybór konta lub portfela,
 - `src/lib/xtb.ts` – parser eksportu XTB,
 - `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania Yahoo,

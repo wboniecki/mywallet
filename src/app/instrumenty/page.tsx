@@ -12,7 +12,8 @@ export default function InstrumentsPage() {
     <>
       <h1>Instrumenty</h1>
       <p className="muted" style={{ margin: 0 }}>
-        Instrumenty powstają automatycznie przy dodawaniu transakcji. Tu ustawisz nazwę, symbol notowań, ręczny kurs i oprocentowanie obligacji.
+        Instrumenty powstają automatycznie przy dodawaniu transakcji albo przy dodaniu do <Link href="/obserwowane">obserwowanych</Link>. Tu ustawisz
+        nazwę, symbol notowań, ręczny kurs i oprocentowanie obligacji.
       </p>
       <section className="panel scroll">
         {insts.length === 0 ? (
@@ -40,6 +41,7 @@ export default function InstrumentsPage() {
                       <Link className="sym" href={`/instrumenty/${i.id}`}>
                         {i.symbol}
                       </Link>
+                      {i.watched ? <span className="chip">obserwowany</span> : null}
                     </td>
                     <td>{i.name}</td>
                     <td>{i.bond_type ?? KIND_LABEL[i.kind]}</td>

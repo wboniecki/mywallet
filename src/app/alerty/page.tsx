@@ -78,7 +78,7 @@ export default function AlertsPage() {
       <section className="panel">
         <h2>Alerty wbudowane</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji). Własne alerty (kurs, zmiana, średnia z N sesji i inne)
+          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji), a długi dołek także obserwowanych instrumentów. Własne alerty (kurs, zmiana, średnia z N sesji i inne)
           dodajesz na stronie instrumentu.
         </p>
         <StatusForm action={saveAlertSettingsAction} submit="Zapisz" className="alert-settings">

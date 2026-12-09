@@ -64,23 +64,41 @@ export async function fetchYahooHistory(symbol: string, from: string): Promise<{
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Ile historii pobieramy dla obserwowanych instrumentów (szczyt z 52 tyg., średnie z N sesji). */
+export const WATCH_HISTORY_DAYS = 372;
+
 /**
- * Uzupełnia historię notowań akcji i ETF od pierwszej transakcji (minus tydzień zapasu).
- * Pozycje zamknięte pobieramy tylko do momentu, gdy historia obejmuje ostatnią transakcję.
+ * Uzupełnia historię notowań akcji i ETF od pierwszej transakcji (minus tydzień zapasu),
+ * a dla obserwowanych co najmniej od roku wstecz.
+ * Pozycje zamknięte (i nieobserwowane) pobieramy tylko do momentu, gdy historia obejmuje ostatnią transakcję.
+ * `onlyId` ogranicza pobieranie do jednego instrumentu (np. tuż po dodaniu do obserwowanych).
  */
-export async function syncPriceHistory(): Promise<{ instruments: number; points: number; errors: string[] }> {
+export async function syncPriceHistory(onlyId?: number): Promise<{ instruments: number; points: number; errors: string[] }> {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT i.id, i.symbol, i.currency, i.quote_symbol,
-              MIN(t.trade_date) AS first_tx, MAX(t.trade_date) AS last_tx,
-              SUM(CASE t.type WHEN 'BUY' THEN t.quantity WHEN 'SELL' THEN -t.quantity ELSE 0 END) AS qty,
+      `SELECT i.id, i.symbol, i.currency, i.quote_symbol, i.watched,
+              (SELECT MIN(t.trade_date) FROM transactions t WHERE t.instrument_id = i.id AND t.type IN ('BUY','SELL')) AS first_tx,
+              (SELECT MAX(t.trade_date) FROM transactions t WHERE t.instrument_id = i.id AND t.type IN ('BUY','SELL')) AS last_tx,
+              (SELECT COALESCE(SUM(CASE t.type WHEN 'BUY' THEN t.quantity WHEN 'SELL' THEN -t.quantity ELSE 0 END), 0)
+                 FROM transactions t WHERE t.instrument_id = i.id) AS qty,
               (SELECT MAX(p.date) FROM prices p WHERE p.instrument_id = i.id) AS last_price
-       FROM instruments i JOIN transactions t ON t.instrument_id = i.id AND t.type IN ('BUY','SELL')
+       FROM instruments i
        WHERE i.kind <> 'BOND' AND i.quote_symbol IS NOT NULL AND i.quote_symbol <> ''
-       GROUP BY i.id`,
+         AND (i.watched = 1 OR EXISTS (SELECT 1 FROM transactions t WHERE t.instrument_id = i.id AND t.type IN ('BUY','SELL')))
+         AND (? IS NULL OR i.id = ?)`,
     )
-    .all() as { id: number; symbol: string; currency: string; quote_symbol: string; first_tx: string; last_tx: string; qty: number; last_price: string | null }[];
+    .all(onlyId ?? null, onlyId ?? null) as {
+    id: number;
+    symbol: string;
+    currency: string;
+    quote_symbol: string;
+    watched: number;
+    first_tx: string | null;
+    last_tx: string | null;
+    qty: number;
+    last_price: string | null;
+  }[];
   const stmt = db.prepare(
     "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
   );
@@ -89,12 +107,15 @@ export async function syncPriceHistory(): Promise<{ instruments: number; points:
   let points = 0;
   const errors: string[] = [];
   for (const r of rows) {
-    const need = addDays(r.first_tx, -7);
+    const needs = [r.first_tx ? addDays(r.first_tx, -7) : null, r.watched ? addDays(now, -WATCH_HISTORY_DAYS) : null].filter(
+      (d): d is string => d !== null,
+    );
+    const need = needs.sort()[0];
     const key = `price_history_from:${r.id}`;
     const done = getSetting(key);
     const covered = done !== null && done <= need;
-    const open = r.qty > 1e-6;
-    if (covered && !open && r.last_price && r.last_price >= r.last_tx) continue; // zamknięta i kompletna
+    const open = r.qty > 1e-6 || r.watched === 1;
+    if (covered && !open && r.last_price && r.last_tx && r.last_price >= r.last_tx) continue; // zamknięta i kompletna
     if (covered && r.last_price && r.last_price >= now) continue;
     const from = covered && r.last_price ? addDays(r.last_price, -7) : need;
     try {

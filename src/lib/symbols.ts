@@ -96,3 +96,52 @@ export function quoteLinks(yahooSymbol: string | null | undefined): { yahoo: str
     tradingview: `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tv)}`,
   };
 }
+
+// ---------- ticker wpisany przy dodawaniu do obserwowanych ----------
+
+// giełda w TradingView -> końcówka w stylu XTB (tak zapisujemy symbol instrumentu, jak przy imporcie z XTB)
+const TV_TO_XTB: Record<string, string> = {
+  GPW: "PL", NEWCONNECT: "PL",
+  NASDAQ: "US", NYSE: "US", AMEX: "US", NYSEARCA: "US", ARCA: "US", BATS: "US", CBOE: "US", OTC: "US",
+  XETR: "DE", LSE: "UK", MIL: "IT", BME: "ES", SIX: "CH", VIE: "AT",
+  OMXCOP: "DK", OMXSTO: "SE", OMXHEX: "FI", OSL: "NO", PSECZ: "CZ",
+};
+
+// końcówka Yahoo -> końcówka w stylu XTB
+const YAHOO_TO_XTB: Record<string, string> = Object.fromEntries(
+  Object.entries(SUFFIX_TO_YAHOO)
+    .filter(([, y]) => y)
+    .map(([x, y]) => [y.slice(1), x]),
+);
+
+export type ParsedTicker = { symbol: string; quoteSymbol: string; currency: string | null };
+
+/**
+ * Ticker wpisany przez użytkownika -> symbol instrumentu (styl XTB) i symbol Yahoo.
+ * Przyjmuje styl XTB (PKN.PL, AAPL.US), TradingView (GPW:PKN, NASDAQ:AAPL) i Yahoo (PKN.WA, VUSA.L).
+ * Sam ticker bez końcówki traktujemy jak GPW (tak jak przy ręcznych transakcjach).
+ */
+export function parseTickerInput(input: string): ParsedTicker | { error: string } {
+  const s = input.trim().toUpperCase().replace(/\s+/g, "");
+  if (!s) return { error: "Podaj ticker, np. PKN.PL, AAPL.US albo GPW:PKN." };
+  const tv = s.match(/^([A-Z]+):([A-Z0-9.\-]+)$/);
+  if (tv) {
+    const [, exchange, base] = tv;
+    const suffix = TV_TO_XTB[exchange];
+    if (!suffix)
+      return {
+        error: `Nie znam giełdy „${exchange}” z TradingView. Wpisz ticker w stylu XTB (np. ASML.NL) albo symbol Yahoo w polu poniżej.`,
+      };
+    const symbol = `${base.replace(/\./g, "-")}.${suffix}`;
+    return { symbol, quoteSymbol: toYahooSymbol(symbol), currency: currencyFromSymbol(symbol) };
+  }
+  if (!/^[A-Z0-9][A-Z0-9.\-]*$/.test(s)) return { error: "Ticker może mieć litery, cyfry, kropkę i myślnik." };
+  const m = s.match(/^(.+)\.([A-Z]{1,2})$/);
+  if (m && !(m[2] in SUFFIX_TO_YAHOO) && YAHOO_TO_XTB[m[2]]) {
+    // symbol Yahoo (PKN.WA, VUSA.L) -> zapisujemy w stylu XTB, żeby późniejszy import z XTB trafił w ten sam instrument
+    const symbol = `${m[1]}.${YAHOO_TO_XTB[m[2]]}`;
+    return { symbol, quoteSymbol: s, currency: currencyFromSymbol(symbol) };
+  }
+  const symbol = m ? s : `${s}.PL`;
+  return { symbol, quoteSymbol: toYahooSymbol(symbol), currency: currencyFromSymbol(symbol) };
+}
