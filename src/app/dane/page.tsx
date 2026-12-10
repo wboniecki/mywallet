@@ -7,7 +7,7 @@ import { priceHistoryStart } from "@/lib/series";
 import { autoSourcesStatus } from "@/lib/bondAutoSync";
 import { gpwSyncStatus } from "@/lib/gpwEventsSync";
 import { benchmarkStatus } from "@/lib/benchmarksSync";
-import { backupAction, refreshNow, resetDatabase, saveBenchmarkSymbolAction, syncGpwEventsAction } from "../actions";
+import { backupAction, refreshNow, resetDatabase, loadDemoAction, saveBenchmarkSymbolAction, syncGpwEventsAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -147,6 +147,24 @@ export default function DataPage() {
             <label>
               Wpisz WYCZYŚĆ, żeby potwierdzić
               <input id="reset-confirm" name="confirm" autoComplete="off" required />
+            </label>
+          </StatusForm>
+        </section>
+      )}
+
+      {process.env.ALLOW_DB_RESET === "true" && (
+        <section className="panel">
+          <h2>Dane demo (tryb testowy)</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Czyści bazę i wczytuje fikcyjny portfel z lat 2023–2026 na prawdziwych instrumentach: konta XTB w PLN, USD i EUR, IKE, obligacje skarbowe i
+            konto oszczędnościowe; spółki z GPW i USA, ETF-y; kupna, sprzedaże, dywidendy, wpłaty i wypłaty; trzy portfele modelowe, obserwowane i
+            przykładowe alerty. Ceny transakcji to kursy zamknięcia z Yahoo z danego dnia, ilości i kwoty są zmyślone. Przed wczytaniem powstaje kopia
+            bazy. Pobieranie notowań trwa kilkanaście sekund.
+          </p>
+          <StatusForm action={loadDemoAction} className="grid" submit="Wczytaj dane demo" primary={false}>
+            <label>
+              Wpisz DEMO, żeby potwierdzić
+              <input id="demo-confirm" name="confirm" autoComplete="off" required />
             </label>
           </StatusForm>
         </section>

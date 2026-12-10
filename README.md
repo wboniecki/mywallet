@@ -78,7 +78,7 @@ Obraz budowany jest automatycznie przez GitHub Actions przy każdym wypchnięciu
 
 **Aktualizacja**: w Unraid *Check for updates → Apply update* (lub automatycznie przez Watchtower). Zmiany schematu bazy wykonują się same przy starcie.
 
-**Kontener testowy**: dodaj drugi kontener z tego samego szablonu z innym portem (np. 3001), innymi katalogami `/data` i `/backups` oraz `ALLOW_DB_RESET=true`. Taki kontener ma pomarańczowy pasek „KONTENER TESTOWY” i „TEST” w tytule karty. Na nim możesz czyścić bazę i sprawdzać import, a kontener z prawdziwym portfelem zostaje nietknięty.
+**Kontener testowy**: dodaj drugi kontener z tego samego szablonu z innym portem (np. 3001), innymi katalogami `/data` i `/backups` oraz `ALLOW_DB_RESET=true`. Taki kontener ma pomarańczowy pasek „KONTENER TESTOWY” i „TEST” w tytule karty. Na nim możesz czyścić bazę, sprawdzać import i wczytać fikcyjny portfel demo („Dane” → „Wczytaj dane demo”: konta XTB w PLN, USD i EUR, IKE, obligacje, konto oszczędnościowe, spółki z GPW i USA, ETF-y, trzy portfele modelowe; ceny transakcji z Yahoo, ilości i kwoty zmyślone), a kontener z prawdziwym portfelem zostaje nietknięty.
 
 **Kopiowanie bazy z LIVE na kontener testowy**: na LIVE kliknij *Zrób kopię teraz*, zatrzymaj kontener testowy, usuń w jego katalogu `/data` pliki `mywallet.db-wal` i `mywallet.db-shm`, skopiuj najnowszy plik z kopii LIVE jako `mywallet.db` i uruchom kontener. Przykład z terminala Unraid:
 
@@ -100,7 +100,7 @@ cp "$(ls -t /mnt/user/backups/mywallet/*.db | head -1)" $TEST/mywallet.db
 | `BACKUP_DIR` | `/backups` | Katalog kopii. |
 | `BACKUP_KEEP` | `30` | Liczba dziennych kopii. |
 | `DAILY_JOB_HOUR` | `18` | Po tej godzinie rusza dzienne odświeżenie kursów, historii, inflacji i stóp NBP oraz kopia. |
-| `ALLOW_DB_RESET` | `false` | `true` oznacza kontener testowy: pasek „KONTENER TESTOWY” i przycisk czyszczący całą bazę. |
+| `ALLOW_DB_RESET` | `false` | `true` oznacza kontener testowy: pasek „KONTENER TESTOWY”, przycisk czyszczący całą bazę i wczytywanie danych demo. |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa. |
 | `COOKIE_SECURE` | `false` | Ustaw `true`, jeśli aplikacja stoi za HTTPS. |
 
