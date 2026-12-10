@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjustClosedForSplits, computeValueSeries, HistoryInput, PricePoint } from "@/lib/history";
+import { adjustForSplits, computeValueSeries, HistoryInput, PricePoint } from "@/lib/history";
 import { parseYahooHistory } from "@/lib/marketHistory";
 import { Instrument, Tx } from "@/lib/portfolio";
 
@@ -261,7 +261,7 @@ describe("splity a transakcje", () => {
       tx({ type: "SELL", date: "2023-04-03", instrumentId: 1, quantity: 50, price: 13 }),
       tx({ type: "BUY", date: "2023-05-02", instrumentId: 2, quantity: 50, price: 40 }), // XTB: już po przeliczeniu 10:1
     ];
-    const out = adjustClosedForSplits(txs, splits);
+    const out = adjustForSplits(txs, splits);
     expect(out[0].quantity).toBeCloseTo(10);
     expect(out[0].price).toBeCloseTo(60);
     expect(out[1].quantity).toBeCloseTo(10);
@@ -282,5 +282,36 @@ describe("splity a transakcje", () => {
       all,
     );
     expect(byDate(s).get("2024-01-03")!.value).toBe(1000);
+  });
+
+  it("pozycja otwarta przez split wpisana ręcznie (jednostki sprzed splitu) jest przeliczana po cenie", () => {
+    // zmyślone dane: split 10:1, kursy z Yahoo już skorygowane
+    const prices = new Map([[1, [{ date: "2025-01-02", close: 10 }, { date: "2025-07-01", close: 11 }]]]);
+    const splits = new Map([[1, [{ date: "2025-06-01", ratio: 10 }]]]);
+    const manual = tx({ type: "BUY", date: "2025-01-02", instrumentId: 1, quantity: 10, price: 100 });
+    const fromXtb = tx({ type: "BUY", date: "2025-01-02", accountId: 2, instrumentId: 1, quantity: 100, price: 10 });
+    const [m, x] = adjustForSplits([manual, fromXtb], splits, prices);
+    expect(m.quantity).toBeCloseTo(100);
+    expect(m.price).toBeCloseTo(10);
+    expect(x).toBe(fromXtb);
+
+    const s = computeValueSeries(
+      base({
+        transactions: [tx({ type: "DEPOSIT", date: "2025-01-01", amount: 1000 }), manual],
+        prices,
+        splits,
+        to: "2025-07-01",
+      }),
+      all,
+    );
+    expect(byDate(s).get("2025-01-02")!.value).toBe(1000);
+    expect(byDate(s).get("2025-07-01")!.value).toBe(1100);
+    expect(s.at(-1)!.twr).toBeCloseTo(1.1, 6);
+  });
+
+  it("transakcja po splicie zostaje bez zmian", () => {
+    const prices = new Map([[1, [{ date: "2025-07-01", close: 11 }]]]);
+    const t = tx({ type: "BUY", date: "2025-07-01", instrumentId: 1, quantity: 5, price: 11 });
+    expect(adjustForSplits([t], new Map([[1, [{ date: "2025-06-01", ratio: 10 }]]]), prices)[0]).toBe(t);
   });
 });
