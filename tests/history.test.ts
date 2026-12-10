@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeValueSeries, HistoryInput, PricePoint } from "@/lib/history";
+import { adjustClosedForSplits, computeValueSeries, HistoryInput, PricePoint } from "@/lib/history";
 import { parseYahooHistory } from "@/lib/marketHistory";
 import { Instrument, Tx } from "@/lib/portfolio";
 
@@ -179,6 +179,7 @@ describe("historia z Yahoo", () => {
         { date: "2024-01-02", close: 10 },
         { date: "2024-01-04", close: 11 },
       ],
+      splits: [],
     });
   });
 });
@@ -230,25 +231,56 @@ describe("TWR na starcie portfela", () => {
     expect(twr).toBeLessThan(1.06);
   });
 
-  it("cofa korektę o split: kursy sprzed scalenia 1:5 jak w dniu notowania", () => {
-    // zmyślone kursy; Yahoo pokazuje historię przemnożoną ×5 (scalenie 1:5 z 2026-01-15)
+  it("zwraca historię skorygowaną o splity i listę splitów", () => {
     const day = (d: string) => Date.parse(d + "T21:00:00Z") / 1000;
     const h = parseYahooHistory({
       chart: {
         result: [
           {
             meta: { currency: "USD", exchangeTimezoneName: "America/New_York" },
-            timestamp: [day("2024-05-15"), day("2026-01-14"), day("2026-01-15")],
-            indicators: { quote: [{ close: [52.25, 48, 48.5] }] },
+            timestamp: [day("2023-03-01"), day("2026-01-15")],
+            indicators: { quote: [{ close: [60, 48.5] }] },
             events: { splits: { x: { date: Date.parse("2026-01-15T14:30:00Z") / 1000, numerator: 1, denominator: 5 } } },
           },
         ],
       },
     });
-    expect(h!.points.map((p) => [p.date, Math.round(p.close * 100) / 100])).toEqual([
-      ["2024-05-15", 10.45],
-      ["2026-01-14", 9.6],
-      ["2026-01-15", 48.5],
+    expect(h!.points.map((p) => p.close)).toEqual([60, 48.5]);
+    expect(h!.splits).toEqual([{ date: "2026-01-15", ratio: 0.2 }]);
+  });
+});
+
+describe("splity a transakcje", () => {
+  it("pozycja zamknięta przed splitem: ilości przeliczone; otwarta w dniu splitu: bez zmian (XTB już przeliczył)", () => {
+    const splits = new Map([
+      [1, [{ date: "2026-01-15", ratio: 0.2 }]],
+      [2, [{ date: "2025-07-01", ratio: 10 }]],
     ]);
+    const txs = [
+      tx({ type: "BUY", date: "2023-03-01", instrumentId: 1, quantity: 50, price: 12 }),
+      tx({ type: "SELL", date: "2023-04-03", instrumentId: 1, quantity: 50, price: 13 }),
+      tx({ type: "BUY", date: "2023-05-02", instrumentId: 2, quantity: 50, price: 40 }), // XTB: już po przeliczeniu 10:1
+    ];
+    const out = adjustClosedForSplits(txs, splits);
+    expect(out[0].quantity).toBeCloseTo(10);
+    expect(out[0].price).toBeCloseTo(60);
+    expect(out[1].quantity).toBeCloseTo(10);
+    expect(out[2]).toBe(txs[2]);
+  });
+
+  it("wartość pozycji zamkniętej przed scaleniem liczona po skorygowanym kursie", () => {
+    const s = computeValueSeries(
+      base({
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 1000 }),
+          tx({ type: "BUY", date: "2024-01-02", instrumentId: 1, quantity: 20, price: 10 }),
+          tx({ type: "SELL", date: "2024-01-04", instrumentId: 1, quantity: 20, price: 10 }),
+        ],
+        prices: new Map([[1, [{ date: "2024-01-02", close: 50 }]]]), // Yahoo po scaleniu 1:5
+        splits: new Map([[1, [{ date: "2025-01-01", ratio: 0.2 }]]]),
+      }),
+      all,
+    );
+    expect(byDate(s).get("2024-01-03")!.value).toBe(1000);
   });
 });

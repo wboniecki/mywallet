@@ -19,7 +19,47 @@ export type HistoryInput = {
   bondRates: Map<number, Record<number, number>>;
   /** ostatni dzień wykresu (zwykle dziś) */
   to: string;
+  /** splity z Yahoo: instrument -> [data, współczynnik = licznik / mianownik] (np. 10:1 -> 10, scalenie 1:5 -> 0,2) */
+  splits?: Map<number, Split[]>;
 };
+
+export type Split = { date: string; ratio: number };
+
+/**
+ * Historia notowań z Yahoo jest skorygowana o splity, a ilości w transakcjach z XTB:
+ * - dla pozycji otwartej w dniu splitu są już przeliczone przez XTB (np. Dino 10:1),
+ * - dla pozycji zamkniętej przed splitem zostają sprzed splitu (np. AMCR kupiony i sprzedany przed scaleniem 1:5).
+ * Te drugie przeliczamy na jednostki po splicie (ilość × współczynnik, cena ÷ współczynnik; koszt bez zmian),
+ * żeby pasowały do skorygowanej historii kursów.
+ */
+export function adjustClosedForSplits(txs: Tx[], splits: Map<number, Split[]> | undefined): Tx[] {
+  if (!splits || splits.size === 0) return txs;
+  const factor = new Map<number, number>(); // id transakcji -> współczynnik
+  const groups = new Map<string, Tx[]>();
+  for (const t of txs) {
+    if (t.instrumentId === null || (t.type !== "BUY" && t.type !== "SELL") || !splits.has(t.instrumentId)) continue;
+    const k = `${t.accountId}:${t.instrumentId}`;
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1));
+    for (const sp of splits.get(list[0].instrumentId!) ?? []) {
+      // ostatnie wyzerowanie pozycji przed dniem splitu: wszystko do niego to zamknięte okresy w jednostkach sprzed splitu
+      let qty = 0;
+      let closedUpTo = -1;
+      for (let i = 0; i < list.length && list[i].date < sp.date; i++) {
+        qty += list[i].type === "BUY" ? list[i].quantity : -list[i].quantity;
+        if (Math.abs(qty) < 1e-6) closedUpTo = i;
+      }
+      for (let i = 0; i <= closedUpTo; i++) factor.set(list[i].id, (factor.get(list[i].id) ?? 1) * sp.ratio);
+    }
+  }
+  if (factor.size === 0) return txs;
+  return txs.map((t) => {
+    const f = factor.get(t.id);
+    return f ? { ...t, quantity: t.quantity * f, price: t.price / f } : t;
+  });
+}
 
 /**
  * Co należy do oglądanego portfela: pozycje (konto + instrument) i gotówka kont.
@@ -81,7 +121,7 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
     const a = accounts.get(accountId);
     return Boolean(a?.trackCash) && scope.cash(accountId);
   };
-  const txs = input.transactions
+  const txs = adjustClosedForSplits(input.transactions, input.splits)
     .filter((t) => {
       if (t.instrumentId !== null && TRADE.has(t.type)) return scope.position(t.accountId, t.instrumentId) || inCash(t.accountId);
       return inCash(t.accountId);

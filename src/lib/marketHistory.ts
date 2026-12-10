@@ -1,7 +1,7 @@
 // Historia notowań (Yahoo Finance) i kursów walut (NBP) potrzebna do wykresów wartości w czasie.
 // Pierwsze uruchomienie pobiera dane od pierwszej transakcji, kolejne tylko dopisują brakujące dni.
 import { getDb, getSetting, setSetting } from "./db";
-import { addDays, PricePoint } from "./history";
+import { addDays, PricePoint, Split } from "./history";
 import { fetchNbpRange } from "./nbp";
 import { today } from "./repo";
 
@@ -28,11 +28,11 @@ function dateInZone(epochSec: number, timeZone: string | undefined): string {
 }
 
 /**
- * Dzienne zamknięcia z odpowiedzi Yahoo, jak były notowane w danym dniu.
- * Yahoo koryguje historię o splity (np. scalenie 1:5 mnoży stare kursy ×5), a ilości w transakcjach
- * są sprzed splitu, więc cofamy korektę: kurs z dnia przed splitem × licznik / mianownik.
+ * Dzienne zamknięcia z odpowiedzi Yahoo (skorygowane o splity, bez dywidend) i lista splitów.
+ * Korekty nie cofamy: XTB przelicza ilości pozycji otwartych w dniu splitu, więc pasują do skorygowanej historii;
+ * pozycje zamknięte przed splitem przelicza `adjustClosedForSplits`.
  */
-export function parseYahooHistory(json: ChartResponse): { currency: string | null; points: PricePoint[] } | null {
+export function parseYahooHistory(json: ChartResponse): { currency: string | null; points: PricePoint[]; splits: Split[] } | null {
   const r = json.chart?.result?.[0];
   if (!r) return null;
   let currency = r.meta?.currency ?? null;
@@ -49,20 +49,15 @@ export function parseYahooHistory(json: ChartResponse): { currency: string | nul
     if (typeof c !== "number" || !(c > 0)) continue;
     byDate.set(dateInZone(ts[i], r.meta?.exchangeTimezoneName), c / div); // przy dwóch wpisach z jednego dnia wygrywa późniejszy
   }
+  const points = [...byDate].map(([date, close]) => ({ date, close })).sort((a, b) => (a.date < b.date ? -1 : 1));
   const splits = Object.values(r.events?.splits ?? {})
     .filter((x) => x.date && x.numerator && x.denominator && x.numerator > 0 && x.denominator > 0)
-    .map((x) => ({ date: dateInZone(x.date!, r.meta?.exchangeTimezoneName), ratio: x.numerator! / x.denominator! }));
-  const points = [...byDate]
-    .map(([date, close]) => {
-      let c = close;
-      for (const sp of splits) if (date < sp.date) c *= sp.ratio;
-      return { date, close: c };
-    })
+    .map((x) => ({ date: dateInZone(x.date!, r.meta?.exchangeTimezoneName), ratio: x.numerator! / x.denominator! }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
-  return { currency, points };
+  return { currency, points, splits };
 }
 
-export async function fetchYahooHistory(symbol: string, from: string): Promise<{ currency: string | null; points: PricePoint[] } | null> {
+export async function fetchYahooHistory(symbol: string, from: string): Promise<{ currency: string | null; points: PricePoint[]; splits: Split[] } | null> {
   const y = symbol.trim().toUpperCase();
   const p1 = Math.floor(Date.parse(from + "T00:00:00Z") / 1000);
   const p2 = Math.floor(Date.now() / 1000) + 86400;
@@ -116,6 +111,7 @@ export async function syncPriceHistory(onlyId?: number): Promise<{ instruments: 
   const stmt = db.prepare(
     "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
   );
+  const splitStmt = db.prepare("INSERT INTO splits(instrument_id, date, ratio) VALUES(?, ?, ?) ON CONFLICT(instrument_id, date) DO UPDATE SET ratio = excluded.ratio");
   const now = today();
   let instruments = 0;
   let points = 0;
@@ -144,6 +140,7 @@ export async function syncPriceHistory(onlyId?: number): Promise<{ instruments: 
       }
       db.transaction(() => {
         for (const p of h.points) stmt.run(r.id, p.date, p.close);
+        for (const sp of h.splits) splitStmt.run(r.id, sp.date, sp.ratio);
       })();
       if (!covered) setSetting(key, need);
       instruments++;

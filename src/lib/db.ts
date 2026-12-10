@@ -284,6 +284,18 @@ const MIGRATIONS: Migration[] = [
   DELETE FROM settings WHERE key LIKE 'price_history_from:%';
   DELETE FROM benchmark_prices;
   `,
+  // 18: z powrotem historia skorygowana o splity (jak w XTB dla pozycji otwartych, np. Dino 10:1) + lista splitów,
+  // którą przeliczamy transakcje pozycji zamkniętych przed splitem (np. AMCR 1:5); historia do ponownego pobrania
+  `
+  CREATE TABLE splits (
+    instrument_id INTEGER NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    ratio REAL NOT NULL,
+    PRIMARY KEY (instrument_id, date)
+  );
+  DELETE FROM settings WHERE key LIKE 'price_history_from:%';
+  DELETE FROM benchmark_prices;
+  `,
 ];
 
 declare global {
