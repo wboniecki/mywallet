@@ -413,13 +413,87 @@ export async function resetDatabase(_: FormState, fd: FormData): Promise<FormSta
   } catch (e) {
     return { error: `Nie udało się zrobić kopii, nic nie usunięto: ${(e as Error).message}` };
   }
+  const { clearPortfolioData } = await import("@/lib/demo");
   const db = getDb();
-  db.transaction(() => {
-    for (const t of ["portfolio_cash", "portfolio_items", "portfolios", "transactions", "prices", "bond_rates", "instruments", "accounts", "fx_rates"]) db.prepare(`DELETE FROM ${t}`).run();
-    db.prepare("DELETE FROM settings").run();
-  })();
+  db.transaction(() => clearPortfolioData(db))();
   revalidateAll();
   return { ok: `Baza wyczyszczona. Kopia przed zmianą: ${file.split("/").pop()}.` };
+}
+
+/**
+ * Czyści bazę i wczytuje fikcyjny portfel demo (tylko gdy ALLOW_DB_RESET=true).
+ * Ceny transakcji to zamknięcia z Yahoo, kursy walut z NBP; przy braku danych przybliżenia z kodu.
+ */
+export async function loadDemoAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  if (process.env.ALLOW_DB_RESET !== "true") return { error: "Dane demo można wczytać tylko na kontenerze testowym (ALLOW_DB_RESET)." };
+  if (str(fd, "confirm").toUpperCase() !== "DEMO") return { error: "Wpisz DEMO, żeby potwierdzić." };
+  const { DEMO_START, clearPortfolioData, demoMarket, demoQuoteSymbols, loadDemo } = await import("@/lib/demo");
+  const { fetchYahooHistory } = await import("@/lib/marketHistory");
+  const { fetchNbpRange } = await import("@/lib/nbp");
+  const { addDays } = await import("@/lib/history");
+  const from = addDays(DEMO_START, -31);
+  const now = today();
+
+  // najpierw pobieramy dane rynkowe, dopiero potem ruszamy bazę
+  const prices = new Map<string, { date: string; close: number }[]>();
+  for (const q of demoQuoteSymbols()) {
+    try {
+      const h = await fetchYahooHistory(q, from);
+      if (h?.points.length) prices.set(q, h.points);
+    } catch {
+      // brak danych: loadDemo użyje przybliżeń
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const fx = new Map<string, { date: string; close: number }[]>();
+  for (const c of ["USD", "EUR"]) {
+    const pts: { date: string; close: number }[] = [];
+    try {
+      for (let d = from; d <= now; d = addDays(d, 361)) {
+        const to = addDays(d, 360) < now ? addDays(d, 360) : now;
+        for (const r of await fetchNbpRange(c, d, to)) pts.push({ date: r.effectiveDate, close: r.mid });
+      }
+      if (pts.length) fx.set(c, pts);
+    } catch {
+      // jw.
+    }
+  }
+
+  let file: string;
+  try {
+    file = await backupNow("przed-demo");
+  } catch (e) {
+    return { error: `Nie udało się zrobić kopii, nic nie zmieniono: ${(e as Error).message}` };
+  }
+  const db = getDb();
+  const market = demoMarket(prices, fx);
+  const summary = db.transaction(() => {
+    clearPortfolioData(db);
+    const s = loadDemo(db, market, now);
+    // pobrana historia od razu trafia do bazy, więc wykresy są gotowe bez czekania na odświeżenie
+    const insP = db.prepare("INSERT OR REPLACE INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo')");
+    const insS = db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)");
+    for (const r of db.prepare("SELECT id, quote_symbol FROM instruments WHERE quote_symbol IS NOT NULL").all() as { id: number; quote_symbol: string }[]) {
+      const pts = prices.get(r.quote_symbol);
+      if (!pts) continue;
+      for (const p of pts) insP.run(r.id, p.date, p.close);
+      insS.run(`price_history_from:${r.id}`, from);
+    }
+    const insF = db.prepare("INSERT OR REPLACE INTO fx_rates(currency, date, rate) VALUES(?, ?, ?)");
+    for (const [c, pts] of fx) {
+      for (const p of pts) insF.run(c, p.date, p.close);
+      insS.run(`fx_history_from:${c}`, from);
+    }
+    return s;
+  })();
+  // bieżące kursy, benchmarki, oprocentowanie obligacji i alerty dociągną się w tle
+  void refreshMarketData().catch((e) => console.error("[mywallet] odświeżenie po wczytaniu demo nie powiodło się", e));
+  revalidateAll();
+  const approx = summary.fallbacks.length ? ` Bez danych z sieci, ceny przybliżone dla: ${summary.fallbacks.join(", ")}.` : "";
+  return {
+    ok: `Wczytano dane demo: ${summary.accounts} kont, ${summary.instruments} instrumentów, ${summary.transactions} operacji, ${summary.portfolios} portfele. Kursy, benchmarki i alerty odświeżają się w tle (ok. minuty). Kopia przed zmianą: ${file.split("/").pop()}.${approx}`,
+  };
 }
 
 export async function backupAction(): Promise<FormState> {
