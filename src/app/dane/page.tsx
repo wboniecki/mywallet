@@ -195,7 +195,7 @@ export default function DataPage() {
           <h2>Dane demo (tryb testowy)</h2>
           <p className="muted small" style={{ marginTop: 0 }}>
             Czyści bazę i wczytuje fikcyjny portfel z lat 2023–2026 na prawdziwych instrumentach: konta XTB w PLN, USD i EUR, IKE, obligacje skarbowe i
-            konto oszczędnościowe; spółki z GPW i USA, ETF-y; kupna, sprzedaże, dywidendy, wpłaty i wypłaty; trzy portfele modelowe, obserwowane i
+            konto oszczędnościowe; spółki z GPW i USA, ETF-y; kupna, sprzedaże, dywidendy, wpłaty i wypłaty; splity (Nvidia, Dino, scalenie Amcor) w różnych jednostkach; trzy portfele modelowe, obserwowane i
             przykładowe alerty. Ceny transakcji to kursy zamknięcia z Yahoo z danego dnia, ilości i kwoty są zmyślone. Przed wczytaniem powstaje kopia
             bazy. Pobieranie notowań trwa kilkanaście sekund.
           </p>
