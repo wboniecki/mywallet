@@ -837,13 +837,21 @@ export async function addAlertRuleAction(_: FormState, fd: FormData): Promise<Fo
   const dir = str(fd, "dir") === "above" ? "above" : "below";
   const value = type === "sma_cross" ? 0 : parseNumber(fd.get("value"));
   if (value == null || value < 0 || (type !== "price" && value > 1000)) return { error: "Podaj prawidłową wartość progu." };
+  // vs_bench: N to liczba miesięcy, dopuszczamy od 1
   if (type !== "sma_cross" && value <= 0) return { error: "Próg musi być większy od zera." };
   let n: number | null = null;
   if (RULE_TYPES[type].needsN) {
     n = Math.round(parseNumber(fd.get("n")) ?? 0);
-    if (n < 2 || n > 1000) return { error: "N musi być od 2 do 1000." };
+    if (n < (type === "vs_bench" ? 1 : 2) || n > 1000) return { error: "N musi być od 2 do 1000." };
   }
-  addAlertRule({ instrumentId, type, dir: type === "drawdown" ? "below" : dir, value, n, once: fd.get("once") === "on" });
+  let bench: string | null = null;
+  if (type === "vs_bench") {
+    const { listBenchmarks } = await import("@/lib/benchmarksSync");
+    bench = str(fd, "bench");
+    if (!listBenchmarks().some((b) => b.key === bench)) return { error: "Wybierz benchmark." };
+    if (n === null || n > 60) return { error: "Okres: od 1 do 60 miesięcy." };
+  }
+  addAlertRule({ instrumentId, type, dir: type === "drawdown" ? "below" : dir, value, n, bench, once: fd.get("once") === "on" });
   const r = evaluateAlerts();
   revalidateAll();
   return { ok: r.events ? "Dodano. Warunek jest już spełniony, alert pojawił się na liście." : "Dodano alert." };
@@ -985,4 +993,17 @@ export async function removeWatchedAction(fd: FormData): Promise<void> {
   else db.prepare("UPDATE instruments SET watched = 0 WHERE id = ?").run(id);
   (await import("@/lib/alertsSync")).evaluateAlerts();
   revalidateAll();
+}
+
+// ---------- benchmarki ----------
+
+export async function saveBenchmarkSymbolAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  const { setBenchmarkSymbol, syncBenchmarks } = await import("@/lib/benchmarksSync");
+  const symbol = str(fd, "symbol").toUpperCase();
+  if (!/^[\^A-Z0-9.\-=]+$/.test(symbol)) return { error: "Podaj symbol Yahoo, np. WIG20.WA albo ^GSPC." };
+  setBenchmarkSymbol(Number(fd.get("id")), symbol);
+  const r = await syncBenchmarks();
+  revalidateAll();
+  return r.errors.length ? { error: r.errors.join("; ") } : { ok: `Zapisano, pobrano ${r.points} notowań.` };
 }

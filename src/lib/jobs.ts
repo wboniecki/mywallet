@@ -1,5 +1,6 @@
 // Dzienne zadania w tle: kursy NBP, notowania, kopia bazy.
 import { backupNow } from "./backup";
+import { benchCurrencies, benchHistoryStart, syncBenchmarks } from "./benchmarksSync";
 import { getSetting, setSetting } from "./db";
 import { syncBondRates } from "./bondAutoSync";
 import { evaluateAlerts } from "./alertsSync";
@@ -14,7 +15,7 @@ export type RefreshResult = { at: string; quotes: number; fxFilled: number; hist
 export async function refreshMarketData(): Promise<RefreshResult> {
   const errors: string[] = [];
   // historia kursów walut (przy pierwszym uruchomieniu od najstarszej transakcji, potem tylko brakujące dni)
-  const fxh = await syncFxHistory(currenciesInUse());
+  const fxh = await syncFxHistory([...new Set([...currenciesInUse(), ...benchCurrencies()])], benchHistoryStart());
   errors.push(...fxh.errors);
   let fxFilled = 0;
   try {
@@ -27,6 +28,9 @@ export async function refreshMarketData(): Promise<RefreshResult> {
   errors.push(...ph.errors);
   const q = await refreshQuotes();
   errors.push(...q.errors);
+  // benchmarki (WIG20, S&P 500); inflacja liczy się z danych GUS pobieranych niżej
+  const bh = await syncBenchmarks();
+  errors.push(...bh.errors);
   // oprocentowanie obligacji z inflacji GUS i stopy NBP
   const br = await syncBondRates();
   errors.push(...br.errors);
@@ -36,7 +40,7 @@ export async function refreshMarketData(): Promise<RefreshResult> {
   } catch (e) {
     errors.push(`Alerty: ${(e as Error).message}`);
   }
-  const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, historyPoints: ph.points + fxh.points, errors };
+  const result = { at: new Date().toISOString(), quotes: q.updated, fxFilled, historyPoints: ph.points + fxh.points + bh.points, errors };
   setSetting("last_refresh", JSON.stringify(result));
   return result;
 }

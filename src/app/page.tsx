@@ -13,6 +13,8 @@ import { computeCash, computePositions, summarize } from "@/lib/portfolio";
 import { listInstruments, loadPortfolioInput, today } from "@/lib/repo";
 import { resolveScope } from "@/lib/scope";
 import { loadHistoryInput, valueSeries } from "@/lib/series";
+import { compareReturns } from "@/lib/benchmarks";
+import { benchSeries, chartBenches } from "@/lib/benchmarksSync";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +63,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .filter((p) => input.instruments.get(p.instrumentId)?.kind !== "BOND")
     .reduce<string | null>((m, p) => (p.lastPriceDate && (!m || p.lastPriceDate > m) ? p.lastPriceDate : m), null);
   const kpi = seriesKpis(series.rows, year, sessionDate);
+  const benches = benchSeries(history.fx);
+  const lastRow = series.rows[series.rows.length - 1];
+  const compare = lastRow
+    ? compareReturns(
+        series.rows.map((r) => ({ date: r[0], close: r[3] })),
+        benches,
+        lastRow[0],
+      )
+    : [];
 
   // dywidendy z pozycji w zbiorze
   const scopedTx = input.transactions.filter((t) => t.instrumentId !== null && sc.position(t.accountId, t.instrumentId));
@@ -231,7 +242,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       </section>
 
-      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} />}
+      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} benches={chartBenches(benches)} />}
 
       <div className="dash-grid">
         <section className={`panel${alerts.length ? " alert-panel" : ""}`}>
@@ -258,6 +269,57 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </ul>
           )}
         </section>
+
+        {benches.length > 0 && compare.length > 0 && (
+          <section className="panel">
+            <div className="chart-head">
+              <h2 style={{ margin: 0 }} title="Zwrot ważony czasem (TWR) portfela i zmiana benchmarku w PLN">
+                Portfel vs benchmarki
+              </h2>
+              <span className="muted small">różnica w pp</span>
+            </div>
+            <table className="bench-table" style={{ marginTop: 8 }}>
+              <thead>
+                <tr>
+                  <th></th>
+                  {compare.map((c) => (
+                    <th key={c.key} className="n">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Portfel</td>
+                  {compare.map((c) => (
+                    <td key={c.key} className={`n ${tone(c.portfolio)}`}>
+                      {pct(c.portfolio)}
+                    </td>
+                  ))}
+                </tr>
+                {benches.map((b) => (
+                  <tr key={b.key}>
+                    <td className="muted">vs {b.name}</td>
+                    {compare.map((c) => {
+                      const x = c.bench.find((y) => y.key === b.key);
+                      const d = x?.diffPp ?? null;
+                      return (
+                        <td
+                          key={c.key}
+                          className={`n ${d === null ? "" : d > 0 ? "pos" : d < 0 ? "neg" : ""}`}
+                          title={x?.ret != null ? `${b.name}: ${pct(x.ret)}` : undefined}
+                        >
+                          {d === null ? "–" : `${d > 0 ? "+" : ""}${d.toLocaleString("pl-PL", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} pp`}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
 
         <section className="panel">
           <h2>Do sprawdzenia</h2>

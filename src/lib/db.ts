@@ -250,6 +250,29 @@ const MIGRATIONS: Migration[] = [
   `ALTER TABLE instruments ADD COLUMN isin TEXT;`,
   // 14: lista obserwowanych (instrumenty śledzone bez pozycji w portfelu: kursy i alerty)
   `ALTER TABLE instruments ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;`,
+  // 15: benchmarki (indeksy z Yahoo, inflacja z GUS) i ich historia; alert względem benchmarku
+  `
+  CREATE TABLE benchmarks (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('yahoo','cpi')),
+    symbol TEXT,
+    currency TEXT NOT NULL DEFAULT 'PLN',
+    sort INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE benchmark_prices (
+    benchmark_id INTEGER NOT NULL REFERENCES benchmarks(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    close REAL NOT NULL,
+    PRIMARY KEY (benchmark_id, date)
+  );
+  INSERT INTO benchmarks(key, name, kind, symbol, currency, sort) VALUES
+    ('wig20', 'WIG20', 'yahoo', 'WIG20.WA', 'PLN', 1),
+    ('sp500', 'S&P 500', 'yahoo', '^GSPC', 'USD', 2),
+    ('cpi_pl', 'Inflacja PL', 'cpi', NULL, 'PLN', 3);
+  ALTER TABLE alert_rules ADD COLUMN bench TEXT;
+  `,
 ];
 
 declare global {

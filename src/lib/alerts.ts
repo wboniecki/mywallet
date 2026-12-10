@@ -1,4 +1,5 @@
 // Alerty: czyste obliczenia warunków (bez bazy danych).
+import { changeBetween, minusMonths, toPln } from "./benchmarks";
 import { PricePoint } from "./history";
 import { Instrument, Position } from "./portfolio";
 
@@ -160,7 +161,7 @@ export function newlyActive(conditions: AlertCondition[], previous: Map<string, 
 
 // ---------- własne alerty na instrumencie ----------
 
-export type RuleType = "price" | "day_change" | "n_day_change" | "drawdown" | "vs_avg" | "sma_cross";
+export type RuleType = "price" | "day_change" | "n_day_change" | "drawdown" | "vs_avg" | "sma_cross" | "vs_bench";
 export type RuleDir = "above" | "below";
 
 export type AlertRule = {
@@ -170,6 +171,8 @@ export type AlertRule = {
   dir: RuleDir;
   value: number;
   n: number | null;
+  /** klucz benchmarku (tylko vs_bench) */
+  bench?: string | null;
   once: boolean;
   enabled: boolean;
 };
@@ -181,10 +184,14 @@ export const RULE_TYPES: Record<RuleType, { label: string; needsN?: boolean; uni
   drawdown: { label: "Spadek od szczytu z 52 tyg.", unit: "%" },
   vs_avg: { label: "Kurs względem Twojej średniej ceny", unit: "%" },
   sma_cross: { label: "Kurs względem średniej z N sesji", needsN: true, unit: "" },
+  vs_bench: { label: "Zwrot względem benchmarku (N miesięcy)", needsN: true, unit: "pp" },
 };
 
+/** Nazwy benchmarków w opisach reguł (gdy brak listy z bazy). */
+export const BENCH_LABEL: Record<string, string> = { wig20: "WIG20", sp500: "S&P 500", cpi_pl: "inflacja PL" };
+
 /** Opis reguły, np. "Kurs ≤ 45,00 PLN" albo "Zmiana w 30 dniach ≤ −15%". */
-export function describeRule(r: AlertRule, currency: string): string {
+export function describeRule(r: AlertRule, currency: string, benchNames: Record<string, string> = BENCH_LABEL): string {
   const v = r.value.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
   const up = r.dir === "above";
   switch (r.type) {
@@ -200,6 +207,8 @@ export function describeRule(r: AlertRule, currency: string): string {
       return `Kurs ${v}% ${up ? "powyżej" : "poniżej"} Twojej średniej ceny`;
     case "sma_cross":
       return `Kurs ${up ? "powyżej" : "poniżej"} średniej z ${r.n} sesji`;
+    case "vs_bench":
+      return `${up ? "Lepszy" : "Gorszy"} od ${benchNames[r.bench ?? ""] ?? r.bench ?? "benchmarku"} o ≥ ${v} pp w ${r.n} mies.`;
   }
 }
 
@@ -214,6 +223,8 @@ export function customConditions(
   instruments: Map<number, Instrument>,
   prices: Map<number, PricePoint[]>,
   avgPrices: Map<number, number>,
+  /** benchmarki w PLN (klucz -> punkty) i kursy NBP, dla reguł vs_bench */
+  ctx: { bench: Map<string, PricePoint[]>; fx: Map<string, PricePoint[]> } = { bench: new Map(), fx: new Map() },
 ): AlertCondition[] {
   const out: AlertCondition[] = [];
   for (const r of rules) {
@@ -269,6 +280,21 @@ export function customConditions(
         const sma = pts.slice(-n).reduce((s, p) => s + p.close, 0) / n;
         active = up ? last.close > sma : last.close < sma;
         detail = `kurs ${fmtPrice(last.close)} ${cur}, średnia ${fmtPrice(sma)}`;
+        break;
+      }
+      case "vs_bench": {
+        const b = ctx.bench.get(r.bench ?? "");
+        if (!b || !r.n) continue;
+        // oba zwroty w PLN, czyli z perspektywy inwestora z Polski
+        const pln = toPln(pts, cur, ctx.fx);
+        const from = minusMonths(last.date, r.n);
+        const ri = changeBetween(pln, from, last.date);
+        const rb = changeBetween(b, from, last.date);
+        if (ri === null || rb === null) continue;
+        const diff = (ri - rb) * 100;
+        active = up ? diff >= r.value : diff <= -r.value;
+        const sg = (x: number) => `${x >= 0 ? "+" : "−"}${fmtPct(Math.abs(x))}`;
+        detail = `instrument ${sg(ri * 100)}, ${BENCH_LABEL[r.bench ?? ""] ?? r.bench} ${sg(rb * 100)} (${sg(diff).replace("%", "")} pp, w PLN)`;
         break;
       }
     }

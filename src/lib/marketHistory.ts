@@ -143,9 +143,11 @@ export async function syncPriceHistory(onlyId?: number): Promise<{ instruments: 
 }
 
 /** Uzupełnia historię kursów NBP walut w użyciu, od najwcześniejszej transakcji. NBP oddaje maks. 367 dni na zapytanie. */
-export async function syncFxHistory(currencies: string[]): Promise<{ points: number; errors: string[] }> {
+export async function syncFxHistory(currencies: string[], since?: string): Promise<{ points: number; errors: string[] }> {
   const db = getDb();
-  const first = (db.prepare("SELECT MIN(trade_date) AS d FROM transactions").get() as { d: string | null }).d;
+  const firstTx = (db.prepare("SELECT MIN(trade_date) AS d FROM transactions").get() as { d: string | null }).d;
+  // `since`: wcześniejszy początek potrzebny np. do przeliczenia benchmarków na PLN
+  const first = since && (!firstTx || since < firstTx) ? since : firstTx;
   const now = today();
   const stmt = db.prepare("INSERT INTO fx_rates(currency, date, rate) VALUES(?, ?, ?) ON CONFLICT(currency, date) DO UPDATE SET rate = excluded.rate");
   let points = 0;
