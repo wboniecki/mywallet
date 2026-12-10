@@ -82,8 +82,8 @@ describe("alert względem benchmarku", () => {
     const c = customConditions([rule], new Map([[1, inst]]), prices, new Map(), { bench: new Map([["wig20", wig]]), fx: new Map() });
     expect(c).toHaveLength(1);
     expect(c[0].active).toBe(true);
-    expect(c[0].message).toContain("WIG20");
-    expect(describeRule(rule, "PLN")).toBe("Gorszy od WIG20 o ≥ 15 pp w 3 mies.");
+    expect(c[0].message).toContain("WIG20TR");
+    expect(describeRule(rule, "PLN", { wig20: "WIG20" })).toBe("Gorszy od WIG20 o ≥ 15 pp w 3 mies.");
   });
 
   it("bez danych benchmarku albo za krótka historia: brak warunku", () => {

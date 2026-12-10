@@ -92,7 +92,20 @@ export default function DataPage() {
                 </td>
                 <td>{b.currency}</td>
                 <td className="muted small">
-                  {b.kind === "cpi" ? "–" : b.count ? `${b.first} – ${b.last} (${b.count} sesji)` : <span className="chip warn">brak, kliknij Odśwież teraz</span>}
+                  {b.kind === "cpi" ? (
+                    "–"
+                  ) : b.count ? (
+                    <>
+                      {b.first} – {b.last} ({b.count} sesji)
+                      {b.count < 20 && (
+                        <span className="chip warn" title="Yahoo zwraca dla tego symbolu tylko bieżący kurs, bez historii">
+                          za krótka historia, sprawdź symbol
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="chip warn">brak, kliknij Odśwież teraz</span>
+                  )}
                 </td>
               </tr>
             ))}

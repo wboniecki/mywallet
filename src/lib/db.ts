@@ -273,6 +273,12 @@ const MIGRATIONS: Migration[] = [
     ('cpi_pl', 'Inflacja PL', 'cpi', NULL, 'PLN', 3);
   ALTER TABLE alert_rules ADD COLUMN bench TEXT;
   `,
+  // 16: WIG20.WA w Yahoo nie ma historii; domyślnie ETF Beta WIG20TR (WIG20 z dywidendami, notowany na GPW)
+  `
+  DELETE FROM benchmark_prices WHERE benchmark_id IN (SELECT id FROM benchmarks WHERE key = 'wig20' AND symbol = 'WIG20.WA');
+  UPDATE benchmarks SET symbol = 'ETFBW20TR.WA' WHERE key = 'wig20' AND symbol = 'WIG20.WA';
+  UPDATE benchmarks SET name = 'WIG20TR (ETF)' WHERE key = 'wig20' AND symbol = 'ETFBW20TR.WA';
+  `,
 ];
 
 declare global {

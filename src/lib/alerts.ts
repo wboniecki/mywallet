@@ -188,7 +188,7 @@ export const RULE_TYPES: Record<RuleType, { label: string; needsN?: boolean; uni
 };
 
 /** Nazwy benchmarków w opisach reguł (gdy brak listy z bazy). */
-export const BENCH_LABEL: Record<string, string> = { wig20: "WIG20", sp500: "S&P 500", cpi_pl: "inflacja PL" };
+export const BENCH_LABEL: Record<string, string> = { wig20: "WIG20TR (ETF)", sp500: "S&P 500", cpi_pl: "inflacja PL" };
 
 /** Opis reguły, np. "Kurs ≤ 45,00 PLN" albo "Zmiana w 30 dniach ≤ −15%". */
 export function describeRule(r: AlertRule, currency: string, benchNames: Record<string, string> = BENCH_LABEL): string {
