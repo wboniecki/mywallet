@@ -279,6 +279,11 @@ const MIGRATIONS: Migration[] = [
   UPDATE benchmarks SET symbol = 'ETFBW20TR.WA' WHERE key = 'wig20' AND symbol = 'WIG20.WA';
   UPDATE benchmarks SET name = 'WIG20TR (ETF)' WHERE key = 'wig20' AND symbol = 'ETFBW20TR.WA';
   `,
+  // 17: historia notowań bez korekty o splity (np. scalenie AMCR 1:5): pobierz ją od nowa przy najbliższym odświeżeniu
+  `
+  DELETE FROM settings WHERE key LIKE 'price_history_from:%';
+  DELETE FROM benchmark_prices;
+  `,
 ];
 
 declare global {

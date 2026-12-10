@@ -11,6 +11,7 @@ type ChartResponse = {
       meta?: { currency?: string; exchangeTimezoneName?: string };
       timestamp?: number[];
       indicators?: { quote?: { close?: (number | null)[] }[] };
+      events?: { splits?: Record<string, { date?: number; numerator?: number; denominator?: number }> };
     }[];
     error?: { code?: string; description?: string } | null;
   };
@@ -26,7 +27,11 @@ function dateInZone(epochSec: number, timeZone: string | undefined): string {
   }
 }
 
-/** Dzienne zamknięcia z odpowiedzi Yahoo (kurs skorygowany tylko o splity, bez dywidend). */
+/**
+ * Dzienne zamknięcia z odpowiedzi Yahoo, jak były notowane w danym dniu.
+ * Yahoo koryguje historię o splity (np. scalenie 1:5 mnoży stare kursy ×5), a ilości w transakcjach
+ * są sprzed splitu, więc cofamy korektę: kurs z dnia przed splitem × licznik / mianownik.
+ */
 export function parseYahooHistory(json: ChartResponse): { currency: string | null; points: PricePoint[] } | null {
   const r = json.chart?.result?.[0];
   if (!r) return null;
@@ -44,7 +49,16 @@ export function parseYahooHistory(json: ChartResponse): { currency: string | nul
     if (typeof c !== "number" || !(c > 0)) continue;
     byDate.set(dateInZone(ts[i], r.meta?.exchangeTimezoneName), c / div); // przy dwóch wpisach z jednego dnia wygrywa późniejszy
   }
-  const points = [...byDate].map(([date, close]) => ({ date, close })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const splits = Object.values(r.events?.splits ?? {})
+    .filter((x) => x.date && x.numerator && x.denominator && x.numerator > 0 && x.denominator > 0)
+    .map((x) => ({ date: dateInZone(x.date!, r.meta?.exchangeTimezoneName), ratio: x.numerator! / x.denominator! }));
+  const points = [...byDate]
+    .map(([date, close]) => {
+      let c = close;
+      for (const sp of splits) if (date < sp.date) c *= sp.ratio;
+      return { date, close: c };
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
   return { currency, points };
 }
 
@@ -52,7 +66,7 @@ export async function fetchYahooHistory(symbol: string, from: string): Promise<{
   const y = symbol.trim().toUpperCase();
   const p1 = Math.floor(Date.parse(from + "T00:00:00Z") / 1000);
   const p2 = Math.floor(Date.now() / 1000) + 86400;
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?period1=${p1}&period2=${p2}&interval=1d&includePrePost=false`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?period1=${p1}&period2=${p2}&interval=1d&includePrePost=false&events=split`;
   const res = await fetch(url, {
     cache: "no-store",
     headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) mywallet", Accept: "application/json" },

@@ -229,4 +229,26 @@ describe("TWR na starcie portfela", () => {
     expect(twr).toBeGreaterThan(1);
     expect(twr).toBeLessThan(1.06);
   });
+
+  it("cofa korektę o split: kursy sprzed scalenia 1:5 jak w dniu notowania", () => {
+    // zmyślone kursy; Yahoo pokazuje historię przemnożoną ×5 (scalenie 1:5 z 2026-01-15)
+    const day = (d: string) => Date.parse(d + "T21:00:00Z") / 1000;
+    const h = parseYahooHistory({
+      chart: {
+        result: [
+          {
+            meta: { currency: "USD", exchangeTimezoneName: "America/New_York" },
+            timestamp: [day("2024-05-15"), day("2026-01-14"), day("2026-01-15")],
+            indicators: { quote: [{ close: [52.25, 48, 48.5] }] },
+            events: { splits: { x: { date: Date.parse("2026-01-15T14:30:00Z") / 1000, numerator: 1, denominator: 5 } } },
+          },
+        ],
+      },
+    });
+    expect(h!.points.map((p) => [p.date, Math.round(p.close * 100) / 100])).toEqual([
+      ["2024-05-15", 10.45],
+      ["2026-01-14", 9.6],
+      ["2026-01-15", 48.5],
+    ]);
+  });
 });
