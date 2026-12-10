@@ -238,14 +238,14 @@ describe("TWR na starcie portfela", () => {
         result: [
           {
             meta: { currency: "USD", exchangeTimezoneName: "America/New_York" },
-            timestamp: [day("2024-05-15"), day("2026-01-15")],
-            indicators: { quote: [{ close: [52.25, 48.5] }] },
+            timestamp: [day("2023-03-01"), day("2026-01-15")],
+            indicators: { quote: [{ close: [60, 48.5] }] },
             events: { splits: { x: { date: Date.parse("2026-01-15T14:30:00Z") / 1000, numerator: 1, denominator: 5 } } },
           },
         ],
       },
     });
-    expect(h!.points.map((p) => p.close)).toEqual([52.25, 48.5]);
+    expect(h!.points.map((p) => p.close)).toEqual([60, 48.5]);
     expect(h!.splits).toEqual([{ date: "2026-01-15", ratio: 0.2 }]);
   });
 });
@@ -257,14 +257,14 @@ describe("splity a transakcje", () => {
       [2, [{ date: "2025-07-01", ratio: 10 }]],
     ]);
     const txs = [
-      tx({ type: "BUY", date: "2024-05-15", instrumentId: 1, quantity: 20, price: 10.45 }),
-      tx({ type: "SELL", date: "2024-06-11", instrumentId: 1, quantity: 20, price: 9.97 }),
-      tx({ type: "BUY", date: "2024-09-02", instrumentId: 2, quantity: 50, price: 40 }), // XTB: już po przeliczeniu 10:1
+      tx({ type: "BUY", date: "2023-03-01", instrumentId: 1, quantity: 50, price: 12 }),
+      tx({ type: "SELL", date: "2023-04-03", instrumentId: 1, quantity: 50, price: 13 }),
+      tx({ type: "BUY", date: "2023-05-02", instrumentId: 2, quantity: 50, price: 40 }), // XTB: już po przeliczeniu 10:1
     ];
     const out = adjustClosedForSplits(txs, splits);
-    expect(out[0].quantity).toBeCloseTo(4);
-    expect(out[0].price).toBeCloseTo(52.25);
-    expect(out[1].quantity).toBeCloseTo(4);
+    expect(out[0].quantity).toBeCloseTo(10);
+    expect(out[0].price).toBeCloseTo(60);
+    expect(out[1].quantity).toBeCloseTo(10);
     expect(out[2]).toBe(txs[2]);
   });
 

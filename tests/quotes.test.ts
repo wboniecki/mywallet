@@ -98,12 +98,12 @@ describe("notowania Yahoo", () => {
       globalThis.__mywalletDb = db;
       db.prepare("INSERT INTO accounts(id, name) VALUES(1, 'XTB')").run();
       db.prepare(
-        "INSERT INTO instruments(id, symbol, kind, currency, quote_symbol) VALUES(1,'T.US','STOCK','USD','T'),(2,'AMCR.US','STOCK','USD','AMCR'),(3,'NVDA.US','STOCK','USD','NVDA')",
+        "INSERT INTO instruments(id, symbol, kind, currency, quote_symbol) VALUES(1,'KO.US','STOCK','USD','KO'),(2,'PEP.US','STOCK','USD','PEP'),(3,'NVDA.US','STOCK','USD','NVDA')",
       ).run();
-      // T.US: otwarta; AMCR.US: kupiona i sprzedana; NVDA.US: bez transakcji
+      // zmyślone transakcje: KO.US otwarta; PEP.US kupiona i sprzedana; NVDA.US bez transakcji
       db.prepare(
         `INSERT INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, currency) VALUES
-         (1,1,'BUY','2024-05-15',10,18,'USD'),(1,2,'BUY','2024-05-15',10,10,'USD'),(1,2,'SELL','2024-06-11',10,11,'USD')`,
+         (1,1,'BUY','2023-03-01',10,60,'USD'),(1,2,'BUY','2023-03-01',10,170,'USD'),(1,2,'SELL','2023-04-03',10,175,'USD')`,
       ).run();
       const urls: string[] = [];
       vi.stubGlobal("fetch", async (url: string) => {
@@ -116,7 +116,7 @@ describe("notowania Yahoo", () => {
       const r = await refreshQuotes();
       expect(r).toEqual({ updated: 1, errors: [] });
       expect(urls).toHaveLength(1);
-      expect(urls[0]).toContain("/chart/T?");
+      expect(urls[0]).toContain("/chart/KO?");
     });
   });
 });
