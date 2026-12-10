@@ -1,19 +1,7 @@
 // Ładowanie danych z bazy do wykresów wartości w czasie.
 import { getDb } from "./db";
-import { computeValueSeries, HistoryInput, HistoryScope, PricePoint, Split, ValuePoint } from "./history";
-import { latestFx, listAccounts, listInstruments, listTransactions, bondRates, toAccount, toInstrument, toTx, today } from "./repo";
-
-export function loadSplits(): Map<number, Split[]> {
-  const out = new Map<number, Split[]>();
-  for (const r of getDb().prepare("SELECT instrument_id, date, ratio FROM splits ORDER BY instrument_id, date").all() as {
-    instrument_id: number;
-    date: string;
-    ratio: number;
-  }[]) {
-    out.set(r.instrument_id, [...(out.get(r.instrument_id) ?? []), { date: r.date, ratio: r.ratio }]);
-  }
-  return out;
-}
+import { computeValueSeries, HistoryInput, HistoryScope, PricePoint, ValuePoint } from "./history";
+import { latestFx, loadSplits, listAccounts, listInstruments, listTransactions, bondRates, toAccount, toInstrument, toTx, today } from "./repo";
 
 export function loadHistoryInput(): HistoryInput {
   const db = getDb();

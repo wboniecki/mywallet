@@ -26,13 +26,15 @@ export type HistoryInput = {
 export type Split = { date: string; ratio: number };
 
 /**
- * Historia notowań z Yahoo jest skorygowana o splity, a ilości w transakcjach z XTB:
- * - dla pozycji otwartej w dniu splitu są już przeliczone przez XTB (np. Dino 10:1),
- * - dla pozycji zamkniętej przed splitem zostają sprzed splitu (np. AMCR kupiony i sprzedany przed scaleniem 1:5).
- * Te drugie przeliczamy na jednostki po splicie (ilość × współczynnik, cena ÷ współczynnik; koszt bez zmian),
- * żeby pasowały do skorygowanej historii kursów.
+ * Historia notowań z Yahoo jest skorygowana o splity, a ilości w transakcjach bywają w obu jednostkach:
+ * - XTB przelicza transakcje pozycji otwartych w dniu splitu (np. Dino 10:1), ale tylko w eksporcie zrobionym po splicie,
+ * - pozycje zamknięte przed splitem (np. Amcor 1:5), transakcje wpisane ręcznie i zaimportowane przed splitem
+ *   zostają w jednostkach sprzed splitu.
+ * Dla każdej transakcji sprzed splitu porównujemy jej cenę ze skorygowanym kursem z tego dnia: jeśli bliżej jej
+ * do kursu sprzed korekty (× współczynnik), przeliczamy ją na jednostki po splicie (ilość × współczynnik,
+ * cena ÷ współczynnik; wartość bez zmian). Bez kursu z okolic transakcji: przeliczamy tylko okresy zamknięte przed splitem.
  */
-export function adjustClosedForSplits(txs: Tx[], splits: Map<number, Split[]> | undefined): Tx[] {
+export function adjustForSplits(txs: Tx[], splits: Map<number, Split[]> | undefined, prices?: Map<number, PricePoint[]>): Tx[] {
   if (!splits || splits.size === 0) return txs;
   const factor = new Map<number, number>(); // id transakcji -> współczynnik
   const groups = new Map<string, Tx[]>();
@@ -43,15 +45,31 @@ export function adjustClosedForSplits(txs: Tx[], splits: Map<number, Split[]> | 
   }
   for (const list of groups.values()) {
     list.sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1));
-    for (const sp of splits.get(list[0].instrumentId!) ?? []) {
-      // ostatnie wyzerowanie pozycji przed dniem splitu: wszystko do niego to zamknięte okresy w jednostkach sprzed splitu
+    const sps = splits.get(list[0].instrumentId!) ?? [];
+    const pts = prices?.get(list[0].instrumentId!) ?? [];
+    const undecided: Tx[] = [];
+    for (const t of list) {
+      const r = sps.filter((sp) => sp.date > t.date).reduce((m, sp) => m * sp.ratio, 1);
+      if (Math.abs(r - 1) < 1e-9) continue;
+      const c = closeNear(pts, t.date);
+      if (c === null || !(t.price > 0)) {
+        undecided.push(t);
+        continue;
+      }
+      if (Math.abs(Math.log(t.price / (c * r))) < Math.abs(Math.log(t.price / c))) factor.set(t.id, r);
+    }
+    if (!undecided.length) continue;
+    // bez kursu: okresy posiadania zamknięte przed splitem są w jednostkach sprzed splitu
+    const undecidedIds = new Set(undecided.map((t) => t.id));
+    for (const sp of sps) {
       let qty = 0;
       let closedUpTo = -1;
       for (let i = 0; i < list.length && list[i].date < sp.date; i++) {
         qty += list[i].type === "BUY" ? list[i].quantity : -list[i].quantity;
         if (Math.abs(qty) < 1e-6) closedUpTo = i;
       }
-      for (let i = 0; i <= closedUpTo; i++) factor.set(list[i].id, (factor.get(list[i].id) ?? 1) * sp.ratio);
+      for (let i = 0; i <= closedUpTo; i++)
+        if (undecidedIds.has(list[i].id)) factor.set(list[i].id, (factor.get(list[i].id) ?? 1) * sp.ratio);
     }
   }
   if (factor.size === 0) return txs;
@@ -59,6 +77,18 @@ export function adjustClosedForSplits(txs: Tx[], splits: Map<number, Split[]> | 
     const f = factor.get(t.id);
     return f ? { ...t, quantity: t.quantity * f, price: t.price / f } : t;
   });
+}
+
+/** Kurs z dnia transakcji albo najbliższy z 7 dni przed / po (rosnąca seria). */
+function closeNear(pts: PricePoint[], date: string): number | null {
+  let best: { d: number; c: number } | null = null;
+  const t = Date.parse(date + "T00:00:00Z");
+  for (const p of pts) {
+    const d = Math.abs(Date.parse(p.date + "T00:00:00Z") - t) / 86_400_000;
+    if (d <= 7 && (!best || d < best.d)) best = { d, c: p.close };
+    if (p.date > date && d > 7) break;
+  }
+  return best && best.c > 0 ? best.c : null;
 }
 
 /**
@@ -121,7 +151,7 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
     const a = accounts.get(accountId);
     return Boolean(a?.trackCash) && scope.cash(accountId);
   };
-  const txs = adjustClosedForSplits(input.transactions, input.splits)
+  const txs = adjustForSplits(input.transactions, input.splits, input.prices)
     .filter((t) => {
       if (t.instrumentId !== null && TRADE.has(t.type)) return scope.position(t.accountId, t.instrumentId) || inCash(t.accountId);
       return inCash(t.accountId);

@@ -30,7 +30,7 @@ function dateInZone(epochSec: number, timeZone: string | undefined): string {
 /**
  * Dzienne zamknięcia z odpowiedzi Yahoo (skorygowane o splity, bez dywidend) i lista splitów.
  * Korekty nie cofamy: XTB przelicza ilości pozycji otwartych w dniu splitu, więc pasują do skorygowanej historii;
- * pozycje zamknięte przed splitem przelicza `adjustClosedForSplits`.
+ * pozycje zamknięte przed splitem przelicza `adjustForSplits`.
  */
 export function parseYahooHistory(json: ChartResponse): { currency: string | null; points: PricePoint[]; splits: Split[] } | null {
   const r = json.chart?.result?.[0];

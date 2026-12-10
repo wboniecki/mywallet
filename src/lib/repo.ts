@@ -1,4 +1,5 @@
 import { getDb } from "./db";
+import { adjustForSplits, PricePoint, Split } from "./history";
 import { Account, Instrument, InstrumentKind, PortfolioInput, Tx, TxType } from "./portfolio";
 
 export type AccountRow = { id: number; name: string; broker: string | null; kind: string; currency: string; track_cash: number };
@@ -141,10 +142,32 @@ export function bondRateDetails(instrumentId: number): Map<number, { rate: numbe
   return new Map(rows.map((r) => [r.period_no, { rate: r.rate, source: r.source, note: r.note }]));
 }
 
+export function loadSplits(): Map<number, Split[]> {
+  const out = new Map<number, Split[]>();
+  for (const r of getDb().prepare("SELECT instrument_id, date, ratio FROM splits ORDER BY instrument_id, date").all() as {
+    instrument_id: number;
+    date: string;
+    ratio: number;
+  }[]) {
+    out.set(r.instrument_id, [...(out.get(r.instrument_id) ?? []), { date: r.date, ratio: r.ratio }]);
+  }
+  return out;
+}
+
+/** Transakcje w jednostkach po splitach (patrz adjustForSplits); kursy ładujemy tylko dla instrumentów ze splitami. */
+export function splitAdjustedTxs(txs: Tx[]): Tx[] {
+  const splits = loadSplits();
+  if (!splits.size) return txs;
+  const prices = new Map<number, PricePoint[]>();
+  const stmt = getDb().prepare("SELECT date, close FROM prices WHERE instrument_id = ? ORDER BY date");
+  for (const id of splits.keys()) prices.set(id, stmt.all(id) as PricePoint[]);
+  return adjustForSplits(txs, splits, prices);
+}
+
 export function loadPortfolioInput(): PortfolioInput {
   const fx = latestFx();
   return {
-    transactions: listTransactions().map(toTx),
+    transactions: splitAdjustedTxs(listTransactions().map(toTx)),
     instruments: new Map(listInstruments().map((r) => [r.id, toInstrument(r)])),
     lastPrices: latestPrices(),
     fxNow: new Map([...fx].map(([c, v]) => [c, v.rate])),
