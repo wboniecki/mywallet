@@ -22,6 +22,7 @@ export const DEMO_INSTRUMENTS: InstDef[] = [
   { symbol: "MSFT.US", name: "Microsoft", kind: "STOCK" },
   { symbol: "NVDA.US", name: "Nvidia", kind: "STOCK" },
   { symbol: "KO.US", name: "Coca-Cola", kind: "STOCK" },
+  { symbol: "AMCR.US", name: "Amcor", kind: "STOCK" },
   { symbol: "VWCE.DE", name: "Vanguard FTSE All-World (Acc)", kind: "ETF" },
   { symbol: "ETFBSPXPL.PL", name: "Beta ETF S&P 500 PLN-Hedged", kind: "ETF" },
   { symbol: "ALE.PL", name: "Allegro", kind: "STOCK", watched: true },
@@ -34,6 +35,16 @@ const DEMO_BONDS = [
   { symbol: "EDO0133", rate1: 7.25, margin: 1.25 },
   { symbol: "COI0227", rate1: 7.0, margin: 1.0 },
   { symbol: "EDO0134", rate1: 6.9, margin: 1.5 },
+];
+
+/**
+ * Prawdziwe splity w okresie demo (symbol Yahoo, pierwszy dzień notowań po splicie, współczynnik = licznik / mianownik).
+ * Zapisywane razem z danymi demo, żeby przeliczanie jednostek działało także bez pobierania z Yahoo.
+ */
+export const DEMO_SPLITS: { quote: string; date: string; ratio: number }[] = [
+  { quote: "NVDA", date: "2024-06-10", ratio: 10 }, // 10:1
+  { quote: "DNP.WA", date: "2025-07-31", ratio: 10 }, // 10:1
+  { quote: "AMCR", date: "2026-01-15", ratio: 0.2 }, // scalenie 1:5
 ];
 
 export const demoQuoteSymbols = (): string[] => DEMO_INSTRUMENTS.map((i) => instrumentFromXtbSymbol(i.symbol).quoteSymbol);
@@ -53,6 +64,7 @@ const FALLBACK_PRICES: Record<string, number[]> = {
   MSFT: [240, 375, 420, 480, 500],
   NVDA: [15, 50, 135, 180, 190],
   KO: [63, 59, 62, 70, 70],
+  AMCR: [60, 52, 47, 42, 45],
   "VWCE.DE": [90, 105, 125, 135, 140],
   "ETFBSPXPL.WA": [140, 180, 220, 250, 270],
   "ALE.WA": [22, 32, 28, 33, 35],
@@ -174,12 +186,12 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
   let seq = 0;
   const insTx = db.prepare(
     `INSERT INTO transactions(account_id, instrument_id, type, trade_date, quantity, price, fee, amount, tax, currency, fx_rate, fx_date, note, source, external_id)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'demo',?)`,
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   );
-  const write = (a: number, instId: number | null, type: string, date: string, f: { qty?: number; price?: number; fee?: number; amount?: number; tax?: number; note?: string }) => {
+  const write = (a: number, instId: number | null, type: string, date: string, f: { qty?: number; price?: number; fee?: number; amount?: number; tax?: number; note?: string; source?: string }) => {
     const cur = accCur.get(a)!;
     const fx = cur === "PLN" ? null : market.fx(cur, date);
-    insTx.run(a, instId, type, date, f.qty ?? 0, f.price ?? 0, f.fee ?? 0, f.amount ?? null, f.tax ?? 0, cur, fx?.rate ?? null, fx?.date ?? null, f.note ?? null, `demo:${++seq}`);
+    insTx.run(a, instId, type, date, f.qty ?? 0, f.price ?? 0, f.fee ?? 0, f.amount ?? null, f.tax ?? 0, cur, fx?.rate ?? null, fx?.date ?? null, f.note ?? null, f.source ?? "demo", `demo:${++seq}`);
   };
   const addCash = (a: number, v: number) => cash.set(a, round2((cash.get(a) ?? 0) + v));
 
@@ -205,14 +217,23 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
     const conv = cf === ct ? out : ((out * market.fx(cf, date).rate) / market.fx(ct, date).rate) * 0.995;
     deposit(to, date, conv, note);
   };
-  const priceOf = (s: string, date: string) => round2(market.price(inst.get(s)!.quote!, date));
+  /** Iloczyn współczynników splitów po dacie (1 = brak splitu później). */
+  const splitRatioAfter = (s: string, date: string) =>
+    DEMO_SPLITS.filter((sp) => sp.quote === inst.get(s)!.quote && sp.date > date).reduce((m, sp) => m * sp.ratio, 1);
+  /**
+   * Cena z historii Yahoo (skorygowanej o splity). `preSplit`: w jednostkach sprzed późniejszego splitu,
+   * jak w transakcjach wpisanych ręcznie albo pozycjach zamkniętych przed splitem (XTB ich nie przelicza).
+   */
+  const priceOf = (s: string, date: string, preSplit = false) =>
+    round2(market.price(inst.get(s)!.quote!, date) * (preSplit ? splitRatioAfter(s, date) : 1));
+  type Units = { preSplit?: boolean; manual?: boolean; note?: string };
   /** Kupno za kwotę (całe sztuki, nie więcej niż wolna gotówka); budżet null = cała gotówka. */
-  const buy = (a: number, s: string, date: string, budget: number | null) => {
-    const price = priceOf(s, date);
+  const buy = (a: number, s: string, date: string, budget: number | null, u: Units = {}) => {
+    const price = priceOf(s, date, u.preSplit);
     const avail = cash.get(a) ?? 0;
     const qty = Math.floor(Math.min(budget ?? avail, avail) / price);
     if (qty < 1) return;
-    write(a, inst.get(s)!.id, "BUY", date, { qty, price });
+    write(a, inst.get(s)!.id, "BUY", date, { qty, price, note: u.note, source: u.manual ? "manual" : undefined });
     addCash(a, -qty * price);
     held.set(hk(a, s), (held.get(hk(a, s)) ?? 0) + qty);
   };
@@ -222,11 +243,11 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
     held.set(hk(acc.bonds, s), (held.get(hk(acc.bonds, s)) ?? 0) + qty);
   };
   /** Sprzedaż części pozycji (1 = całość). */
-  const sell = (a: number, s: string, date: string, fraction: number, fee = 0) => {
+  const sell = (a: number, s: string, date: string, fraction: number, fee = 0, u: Units = {}) => {
     const h = held.get(hk(a, s)) ?? 0;
     const qty = fraction >= 1 ? h : Math.floor(h * fraction);
     if (qty < 1) return;
-    const price = priceOf(s, date);
+    const price = priceOf(s, date, u.preSplit);
     write(a, inst.get(s)!.id, "SELL", date, { qty, price });
     addCash(a, qty * price);
     held.set(hk(a, s), h - qty);
@@ -272,7 +293,9 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
       at(workday(y, m, 8), 2, () => {
         const d = workday(y, m, 8);
         const active = plRotation.filter((s) => !soldOut[s] || d < soldOut[s]);
-        buy(acc.xtbPln, active[mi % active.length], d, 2500);
+        const s = active[mi % active.length];
+        // Dino zamknięte przed splitem 10:1: transakcje w jednostkach sprzed splitu, jak w eksporcie XTB
+        buy(acc.xtbPln, s, d, 2500, { preSplit: s === "DNP.PL" });
       });
       if (m % 3 === 1) {
         const qi = q++;
@@ -308,11 +331,23 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
   // sprzedaże: z zyskiem, ze stratą, częściowe
   at("2024-03-12", 3, () => sell(acc.xtbPln, "PKN.PL", "2024-03-12", 0.5));
   at("2024-06-25", 3, () => sell(acc.xtbUsd, "NVDA.US", "2024-06-25", 0.4, 0.05));
-  at("2024-09-24", 3, () => sell(acc.xtbPln, "DNP.PL", "2024-09-24", 1));
+  at("2024-09-24", 3, () => sell(acc.xtbPln, "DNP.PL", "2024-09-24", 1, 0, { preSplit: true }));
   at("2025-01-28", 3, () => sell(acc.xtbPln, "CDR.PL", "2025-01-28", 1));
   at("2025-06-10", 3, () => sell(acc.xtbPln, "PZU.PL", "2025-06-10", 0.3));
   at("2026-03-10", 3, () => sell(acc.xtbUsd, "AAPL.US", "2026-03-10", 0.5, 0.05));
   at("2026-09-15", 3, () => sell(acc.xtbPln, "KRU.PL", "2026-09-15", 0.25));
+
+  // splity (przypadki testowe):
+  // - Nvidia 10:1 (2024-06-10): pozycja otwarta przez split, transakcje sprzed splitu już przeliczone przez XTB
+  // - Dino 10:1 (2025-07-31): pozycja zamknięta przed splitem (wyżej), powrót z kupnem wpisanym ręcznie w jednostkach
+  //   sprzed splitu i trzymanym przez split, potem kupno po splicie
+  // - Amcor scalenie 1:5 (2026-01-15): pozycja zamknięta przed scaleniem, w jednostkach sprzed scalenia
+  at("2025-03-11", 3, () =>
+    buy(acc.xtbPln, "DNP.PL", "2025-03-11", 3000, { preSplit: true, manual: true, note: "Wpisane ręcznie przed splitem 10:1 (jednostki sprzed splitu)" }),
+  );
+  at("2025-09-09", 3, () => buy(acc.xtbPln, "DNP.PL", "2025-09-09", 1500, { note: "Kupno po splicie 10:1" }));
+  at("2023-04-06", 3, () => buy(acc.xtbUsd, "AMCR.US", "2023-04-06", 600, { preSplit: true }));
+  at("2024-11-19", 3, () => sell(acc.xtbUsd, "AMCR.US", "2024-11-19", 1, 0.05, { preSplit: true }));
 
   // dywidendy GPW (podatek 19%)
   const gpwDiv: [string, string, number][] = [
@@ -371,6 +406,12 @@ export function loadDemo(db: Database.Database, market: DemoMarket, asOf: string
     .filter((s) => s.date <= end)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order))
     .forEach((s) => s.run());
+
+  const addSplit = db.prepare("INSERT OR REPLACE INTO splits(instrument_id, date, ratio) VALUES(?,?,?)");
+  for (const sp of DEMO_SPLITS) {
+    const i = [...inst.values()].find((x) => x.quote === sp.quote);
+    if (i) addSplit.run(i.id, sp.date, sp.ratio);
+  }
 
   // --- portfele modelowe ---
   const addPf = db.prepare("INSERT INTO portfolios(name) VALUES(?)");
@@ -432,6 +473,7 @@ export const RESET_TABLES = [
   "alert_state",
   "alert_rules",
   "alert_mutes",
+  "splits",
   "portfolio_cash",
   "portfolio_items",
   "portfolios",
