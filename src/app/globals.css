@@ -208,3 +208,10 @@ body.env-test .top { border-bottom: 3px solid #c2410c; }
 .alert-mutes { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 10px 0 4px; }
 .alert-mutes label.check { align-items: center; font-size: 14px; }
 .alert-mutes .actions { margin: 0; }
+
+.chart-bench { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 4px 0 8px; }
+.chart-bench label.check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.bench-table td.n, .bench-table th.n { white-space: nowrap; }
+.chart-bench .sw, .bench-table .sw { display: inline-block; width: 14px; height: 0; vertical-align: middle; border-top: 2px solid var(--accent); }
+.inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inline-form .actions { margin: 0; display: flex; gap: 8px; align-items: center; }

@@ -66,12 +66,11 @@ export function applyAutoRates(asOf: string = today()): number {
   return n;
 }
 
-/** Pobiera inflację GUS i stopy NBP, potem przelicza stawki. Błędy zwraca jako komunikaty. */
+/** Pobiera inflację GUS (obligacje i benchmark) i stopy NBP, potem przelicza stawki. Błędy zwraca jako komunikaty. */
 export async function syncBondRates(): Promise<{ rates: number; errors: string[] }> {
   const db = getDb();
   const errors: string[] = [];
-  const hasIndexed = (db.prepare("SELECT COUNT(*) AS n FROM instruments WHERE kind = 'BOND'").get() as { n: number }).n > 0;
-  if (!hasIndexed) return { rates: 0, errors };
+  // inflację pobieramy zawsze: korzysta z niej także benchmark „Inflacja PL”
   try {
     const html = await fetchText(GUS_CPI_PAGE);
     const link = findGusCsvLink(html, GUS_CPI_PAGE);

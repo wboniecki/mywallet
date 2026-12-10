@@ -8,6 +8,8 @@ import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { describeRule } from "@/lib/alerts";
+import { benchInCurrency, defaultBenchFor } from "@/lib/benchmarks";
+import { benchSeries, listBenchmarks, loadFx } from "@/lib/benchmarksSync";
 import { listAlertRules, loadAlertSettings, mutedKinds } from "@/lib/alertsSync";
 import { eventText, gpwTicker } from "@/lib/gpwEvents";
 import { instrumentEvents } from "@/lib/gpwEventsSync";
@@ -56,6 +58,16 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const open = history.length > 1 ? computePositions(loadPortfolioInput()).filter((p) => p.instrumentId === id && p.quantity > 0) : [];
   const openQty = open.reduce((s, p) => s + p.quantity, 0);
   const avgPrice = open.length && open.every((p) => p.costCur !== null) && openQty > 0 ? open.reduce((s, p) => s + (p.costCur ?? 0), 0) / openQty : null;
+  const benchList = listBenchmarks();
+  const benchNames = Object.fromEntries(benchList.map((b) => [b.key, b.name]));
+  const fx = history.length > 1 ? loadFx() : new Map();
+  const allBenches = history.length > 1 ? benchSeries(fx) : [];
+  const priceBench = (() => {
+    const b = allBenches.find((x) => x.key === defaultBenchFor(inst.currency));
+    if (!b) return null;
+    const pts = benchInCurrency(b, inst.currency, fx);
+    return pts.length > 1 ? { name: b.name, points: pts.map((p): [string, number] => [p.date, p.close]) } : null;
+  })();
   const rules = inst.kind === "BOND" ? [] : listAlertRules(id);
   const muted = mutedKinds(id);
   const isGpw = inst.kind !== "BOND" && gpwTicker(inst.symbol, inst.quote_symbol, inst.currency) !== null;
@@ -121,7 +133,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
         </div>
       </div>
 
-      {history.length > 1 && <PriceChart points={history} trades={marks} avgPrice={avgPrice} currency={inst.currency} />}
+      {history.length > 1 && <PriceChart points={history} trades={marks} avgPrice={avgPrice} currency={inst.currency} bench={priceBench} />}
 
       {isGpw && (
         <section className="panel">
@@ -172,7 +184,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               {rules.map((r) => (
                 <li key={r.id}>
                   <span>
-                    {describeRule(r, inst.currency)}
+                    {describeRule(r, inst.currency, benchNames)}
                     {r.once && <span className="chip">jednorazowy</span>}
                     {r.activeNow && r.enabled && <span className="chip warn">spełniony</span>}
                     {!r.enabled && <span className="chip">wyłączony</span>}
@@ -193,7 +205,14 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               ))}
             </ul>
           )}
-          <AlertRuleForm action={addAlertRuleAction} instrumentId={id} currency={inst.currency} hasAvg={avgPrice !== null} />
+          <AlertRuleForm
+            action={addAlertRuleAction}
+            instrumentId={id}
+            currency={inst.currency}
+            hasAvg={avgPrice !== null}
+            benches={benchList.map((b) => ({ key: b.key, name: b.name }))}
+            defaultBench={defaultBenchFor(inst.currency)}
+          />
         </section>
       )}
 

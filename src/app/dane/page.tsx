@@ -6,7 +6,8 @@ import { latestFx } from "@/lib/repo";
 import { priceHistoryStart } from "@/lib/series";
 import { autoSourcesStatus } from "@/lib/bondAutoSync";
 import { gpwSyncStatus } from "@/lib/gpwEventsSync";
-import { backupAction, refreshNow, resetDatabase, syncGpwEventsAction } from "../actions";
+import { benchmarkStatus } from "@/lib/benchmarksSync";
+import { backupAction, refreshNow, resetDatabase, saveBenchmarkSymbolAction, syncGpwEventsAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default function DataPage() {
   const auto = autoSourcesStatus();
   const gpw = gpwSyncStatus();
   const backups = listBackups();
+  const benches = benchmarkStatus();
   const hour = process.env.DAILY_JOB_HOUR || "18";
   return (
     <>
@@ -57,6 +59,45 @@ export default function DataPage() {
           </p>
         )}
         <StatusForm action={refreshNow} submit="Odśwież teraz" />
+      </section>
+
+      <section className="panel">
+        <h2>Benchmarki</h2>
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Indeksy do porównań na wykresie „Zwrot %”, na pulpicie i w alertach. Pobierane z Yahoo razem z kursami. Inflacja PL liczona jest z
+          odczytów inflacji r/r GUS (te same dane co dla obligacji). Gdy indeks nie pobiera się, popraw jego symbol Yahoo.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Benchmark</th>
+              <th>Źródło</th>
+              <th>Waluta</th>
+              <th>Historia</th>
+            </tr>
+          </thead>
+          <tbody>
+            {benches.map((b) => (
+              <tr key={b.id}>
+                <td>{b.name}</td>
+                <td>
+                  {b.kind === "cpi" ? (
+                    <span className="muted">GUS, inflacja r/r{auto.cpi ? ` (ostatni odczyt ${auto.cpi.month})` : " (brak danych)"}</span>
+                  ) : (
+                    <StatusForm action={saveBenchmarkSymbolAction} submit="Zapisz" primary={false} className="inline-form">
+                      <input type="hidden" name="id" value={b.id} />
+                      Yahoo <input name="symbol" defaultValue={b.symbol ?? ""} style={{ width: 110 }} />
+                    </StatusForm>
+                  )}
+                </td>
+                <td>{b.currency}</td>
+                <td className="muted small">
+                  {b.kind === "cpi" ? "–" : b.count ? `${b.first} – ${b.last} (${b.count} sesji)` : <span className="chip warn">brak, kliknij Odśwież teraz</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
       <section className="panel">

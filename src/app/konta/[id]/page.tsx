@@ -9,6 +9,7 @@ import ValueChart from "@/components/ValueChart";
 import { ACCOUNT_KIND_LABEL, money } from "@/lib/format";
 import { computeCash } from "@/lib/portfolio";
 import { valueSeries } from "@/lib/series";
+import { benchSeries, chartBenches } from "@/lib/benchmarksSync";
 import { latestFx, listAccounts, listInstruments, listTransactions, toAccount, toTx, today } from "@/lib/repo";
 import { deleteAccount, deleteImported, saveAccount, setAccountBalance } from "../../actions";
 
@@ -56,7 +57,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} />}
+      {series.rows.length > 1 && <ValueChart rows={series.rows} note={series.note} benches={chartBenches(benchSeries())} />}
 
       <section className="panel scroll">
         <h2>Transakcje</h2>

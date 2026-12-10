@@ -11,6 +11,7 @@ import {
   RuleDir,
   RuleType,
 } from "./alerts";
+import { benchSeries, loadFx } from "./benchmarksSync";
 import { getDb, getSetting, setSetting } from "./db";
 import { PricePoint } from "./history";
 import { computePositions } from "./portfolio";
@@ -30,6 +31,14 @@ export function loadAlertSettings(): AlertSettings {
 
 export function saveAlertSettings(s: AlertSettings) {
   setSetting("alert_settings", JSON.stringify(s));
+}
+
+/** Benchmarki w PLN i kursy NBP dla reguł „względem benchmarku” (liczone tylko, gdy taka reguła istnieje). */
+function benchContext(): { bench: Map<string, PricePoint[]>; fx: Map<string, PricePoint[]> } {
+  const has = getDb().prepare("SELECT 1 FROM alert_rules WHERE type = 'vs_bench' AND enabled = 1 LIMIT 1").get();
+  if (!has) return { bench: new Map(), fx: new Map() };
+  const fx = loadFx();
+  return { bench: new Map(benchSeries(fx).map((b) => [b.key, b.pln])), fx };
 }
 
 function watchedIds(): Set<number> {
@@ -61,7 +70,7 @@ export function evaluateAlerts(): { events: number } {
   const prices = loadPrices();
   const conditions: AlertCondition[] = [
     ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys(), watchedIds()),
-    ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions)),
+    ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions), benchContext()),
   ];
   const prev = new Map(
     (db.prepare("SELECT key, active, since FROM alert_state").all() as { key: string; active: number; since: string | null }[]).map((r) => [
@@ -140,7 +149,7 @@ export function markAlertsRead(id?: number) {
 
 // ---------- własne reguły ----------
 
-type RuleRow = { id: number; instrument_id: number; type: string; dir: string; value: number; n: number | null; once: number; enabled: number; triggered_at: string | null };
+type RuleRow = { id: number; instrument_id: number; type: string; dir: string; value: number; n: number | null; bench: string | null; once: number; enabled: number; triggered_at: string | null };
 
 export type StoredRule = AlertRule & { triggeredAt: string | null; activeNow: boolean };
 
@@ -161,6 +170,7 @@ export function listAlertRules(instrumentId?: number): StoredRule[] {
     dir: r.dir as RuleDir,
     value: r.value,
     n: r.n,
+    bench: r.bench,
     once: r.once === 1,
     enabled: r.enabled === 1,
     triggeredAt: r.triggered_at,
@@ -170,8 +180,8 @@ export function listAlertRules(instrumentId?: number): StoredRule[] {
 
 export function addAlertRule(r: Omit<AlertRule, "id" | "enabled">): number {
   const res = getDb()
-    .prepare("INSERT INTO alert_rules (instrument_id, type, dir, value, n, once) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(r.instrumentId, r.type, r.dir, r.value, r.n, r.once ? 1 : 0);
+    .prepare("INSERT INTO alert_rules (instrument_id, type, dir, value, n, bench, once) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(r.instrumentId, r.type, r.dir, r.value, r.n, r.bench ?? null, r.once ? 1 : 0);
   return Number(res.lastInsertRowid);
 }
 
