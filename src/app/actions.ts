@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { COOKIE, SESSION_DAYS, authEnabled, checkPassword, createSessionToken, verifySessionToken } from "@/lib/auth";
-import { backupNow } from "@/lib/backup";
+import { backupNow, restoreBackup } from "@/lib/backup";
 import { BOND_TYPES, BondType, detectBondType } from "@/lib/bonds";
 import { getDb } from "@/lib/db";
 import { CURRENCIES, parseNumber } from "@/lib/format";
@@ -494,6 +494,20 @@ export async function loadDemoAction(_: FormState, fd: FormData): Promise<FormSt
   return {
     ok: `Wczytano dane demo: ${summary.accounts} kont, ${summary.instruments} instrumentów, ${summary.transactions} operacji, ${summary.portfolios} portfele. Kursy, benchmarki i alerty odświeżają się w tle (ok. minuty). Kopia przed zmianą: ${file.split("/").pop()}.${approx}`,
   };
+}
+
+/** Przywraca bazę z wybranej kopii (na każdym kontenerze); bieżący stan trafia najpierw do kopii. */
+export async function restoreBackupAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAuth();
+  if (str(fd, "confirm").toUpperCase() !== "PRZYWRÓĆ") return { error: "Wpisz PRZYWRÓĆ, żeby potwierdzić." };
+  const name = str(fd, "name");
+  try {
+    const safety = await restoreBackup(name);
+    revalidateAll();
+    return { ok: `Przywrócono bazę z kopii ${name}. Stan sprzed przywrócenia jest w kopii ${safety}.` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 export async function backupAction(): Promise<FormState> {

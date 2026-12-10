@@ -88,7 +88,7 @@ rm -f $TEST/mywallet.db-wal $TEST/mywallet.db-shm
 cp "$(ls -t /mnt/user/backups/mywallet/*.db | head -1)" $TEST/mywallet.db
 ```
 
-**Przywracanie kopii**: zatrzymaj kontener, podmień `mywallet.db` w katalogu `/data` na wybrany plik z `/backups` (usuń też ewentualne `mywallet.db-wal` i `mywallet.db-shm`), uruchom kontener.
+**Przywracanie kopii**: w „Dane” → „Kopie zapasowe bazy” wybierz kopię, wpisz PRZYWRÓĆ i kliknij „Przywróć”. Przed przywróceniem aplikacja zapisuje bieżący stan w kopii „przed-przywroceniem”, więc przywrócenie da się cofnąć. Ręcznie: zatrzymaj kontener, podmień `mywallet.db` w katalogu `/data` na wybrany plik z `/backups` (usuń też ewentualne `mywallet.db-wal` i `mywallet.db-shm`), uruchom kontener.
 
 ### Zmienne środowiskowe
 

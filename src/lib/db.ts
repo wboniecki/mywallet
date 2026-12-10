@@ -308,6 +308,16 @@ export function openDb(file: string = DB_PATH): Database.Database {
   return db;
 }
 
+/** Liczba migracji, czyli wersja schematu tej wersji aplikacji. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+/** Zamyka połączenie (np. przed podmianą pliku bazy); następne getDb() otworzy bazę od nowa. */
+export function closeDb() {
+  const db = globalThis.__mywalletDb;
+  globalThis.__mywalletDb = undefined;
+  db?.close();
+}
+
 export function getDb(): Database.Database {
   if (!globalThis.__mywalletDb) globalThis.__mywalletDb = openDb();
   return globalThis.__mywalletDb;

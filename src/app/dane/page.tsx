@@ -7,7 +7,7 @@ import { priceHistoryStart } from "@/lib/series";
 import { autoSourcesStatus } from "@/lib/bondAutoSync";
 import { gpwSyncStatus } from "@/lib/gpwEventsSync";
 import { benchmarkStatus } from "@/lib/benchmarksSync";
-import { backupAction, refreshNow, resetDatabase, loadDemoAction, saveBenchmarkSymbolAction, syncGpwEventsAction } from "../actions";
+import { backupAction, refreshNow, resetDatabase, loadDemoAction, restoreBackupAction, saveBenchmarkSymbolAction, syncGpwEventsAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -135,7 +135,7 @@ export default function DataPage() {
         <h2>Kopie zapasowe bazy</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
           Baza: <code>{DB_PATH}</code>. Kopie: <code>{BACKUP_DIR}</code>, codziennie po {hour}:00, trzymane przez{" "}
-          {process.env.BACKUP_KEEP || 30} dni. Aby przywrócić, zatrzymaj kontener i podmień plik bazy na wybraną kopię.
+          {process.env.BACKUP_KEEP || 30} dni.
         </p>
         <StatusForm action={backupAction} submit="Zrób kopię teraz" primary={false} />
         {backups.length > 0 && (
@@ -146,6 +146,31 @@ export default function DataPage() {
               </li>
             ))}
           </ul>
+        )}
+        {backups.length > 0 && (
+          <>
+            <h3>Przywróć z kopii</h3>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Zastępuje całą bazę wybraną kopią. Tuż przed przywróceniem powstaje kopia bieżącego stanu („przed-przywroceniem”), więc przywrócenie
+              też da się cofnąć.
+            </p>
+            <StatusForm action={restoreBackupAction} className="grid" submit="Przywróć" primary={false}>
+              <label>
+                Kopia
+                <select name="name" defaultValue={backups[0].name}>
+                  {backups.map((b) => (
+                    <option key={b.name} value={b.name}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Wpisz PRZYWRÓĆ, żeby potwierdzić
+                <input id="restore-confirm" name="confirm" autoComplete="off" required />
+              </label>
+            </StatusForm>
+          </>
         )}
       </section>
 
