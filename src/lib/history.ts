@@ -125,6 +125,14 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
   const end = input.to < start ? start : input.to;
   for (let day = start; day <= end; day = addDays(day, 1)) {
     let flow = 0;
+    // wpływy i wypływy osobno: do TWR wpływ liczymy na początek dnia, wypływ na koniec
+    let flowIn = 0;
+    let flowOut = 0;
+    const addFlow = (v: number) => {
+      flow += v;
+      if (v > 0) flowIn += v;
+      else flowOut -= v;
+    };
     while (idx < txs.length && txs[idx].date <= day) {
       const t = txs[idx++];
       const acc = accounts.get(t.accountId);
@@ -143,7 +151,7 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
       if (t.instrumentId === null || !TRADE.has(t.type)) {
         // operacje gotówkowe: wpłata i wypłata to wkład; korekta salda konta oszczędnościowego też
         const external = t.type === "DEPOSIT" || t.type === "WITHDRAWAL" || (t.type === "OTHER" && acc?.kind === "GOTOWKA");
-        if (external && cashIn) flow += cashEffect(t) * txFx(t);
+        if (external && cashIn) addFlow(cashEffect(t) * txFx(t));
         continue;
       }
       const posIn = scope.position(t.accountId, t.instrumentId);
@@ -181,7 +189,7 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
       // przepływ przez granicę portfela: pieniądze pozycji „spoza” gotówki portfela
       if (posIn !== cashIn) {
         const sign = posIn ? -1 : 1; // pozycja w środku, gotówka na zewnątrz: kupno to wpłata (−(−koszt))
-        flow += sign * cashEffect(t) * fx;
+        addFlow(sign * cashEffect(t) * fx);
       }
     }
 
@@ -241,8 +249,11 @@ export function computeValueSeries(input: HistoryInput, scope: HistoryScope): Va
     }
 
     invested += flow;
-    if (prevValue !== null && prevValue > 1) {
-      const r = (value - flow) / prevValue;
+    // Wpłata powiększa kapitał od rana: r = (wartość + wypłaty) / (wczoraj + wpłaty). Gdy wczorajsza wartość jest
+    // mała (start portfela), drobne różnice kursów walut przy dużej wpłacie nie wywindują już stopy zwrotu.
+    const startCap = (prevValue ?? 0) + flowIn;
+    if (prevValue !== null && startCap > 1) {
+      const r = (value + flowOut) / startCap;
       if (Number.isFinite(r) && r > 0) twr *= r;
     }
     prevValue = value;

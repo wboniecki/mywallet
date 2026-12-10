@@ -205,3 +205,28 @@ describe("obligacje na wykresie", () => {
     expect(d.get("2024-01-12")!.value).toBe(1100);
   });
 });
+
+describe("TWR na starcie portfela", () => {
+  it("duża wpłata w walucie przy małej wartości portfela nie zawyża zwrotu", () => {
+    // 100 zł wpłaty, potem 10 000 USD wpłacone po kursie z transakcji 4,00, a wycena kursem dnia 4,20
+    const s = computeValueSeries(
+      base({
+        accounts: [
+          { id: 1, name: "XTB_PLN", currency: "PLN", trackCash: true },
+          { id: 3, name: "XTB_USD", currency: "USD", trackCash: true },
+        ],
+        transactions: [
+          tx({ type: "DEPOSIT", date: "2024-01-01", amount: 100 }),
+          tx({ type: "DEPOSIT", date: "2024-01-02", accountId: 3, amount: 10000, currency: "USD", fxRate: 4 }),
+        ],
+        fx: new Map([["USD", [{ date: "2024-01-01", close: 4.2 }]]]),
+        to: "2024-01-03",
+      }),
+      all,
+    );
+    const twr = s.at(-1)!.twr;
+    // stara formuła: (42 100 − 40 000) / 100 = 21×; teraz różnica kursu rozkłada się na cały kapitał (~5%)
+    expect(twr).toBeGreaterThan(1);
+    expect(twr).toBeLessThan(1.06);
+  });
+});
