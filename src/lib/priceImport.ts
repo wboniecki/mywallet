@@ -2,6 +2,11 @@
 import { samePrice } from "./alerts";
 import { addDays, PricePoint, Split } from "./history";
 
+/** Źródła ponownego importu. Dni z GPW i Tiingo nie są nadpisywane przez codzienne pobieranie z Yahoo. */
+export const IMPORT_SOURCES = { gpw: "Archiwum GPW", tiingo: "Tiingo", yahoo: "Yahoo Finance" } as const;
+export type ImportSource = keyof typeof IMPORT_SOURCES;
+export const isImportSource = (s: unknown): s is ImportSource => typeof s === "string" && Object.hasOwn(IMPORT_SOURCES, s);
+
 export type StoredPrice = PricePoint & { source: string };
 export type PriceChange = { date: string; kind: "add" | "replace" | "delete"; old: number | null; next: number | null };
 export type ImportPlan = {

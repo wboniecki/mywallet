@@ -26,9 +26,10 @@ Działa jako jeden kontener Dockera (np. na Unraid), dane trzyma w pliku SQLite.
 - **Własne portfele** (`/portfele`): nazwany zestaw pozycji (instrument na konkretnym koncie), do którego można dodać gotówkę dowolnych kont.
 - **Waluty**: koszt w PLN liczony jest po kursie średnim NBP z dnia roboczego poprzedzającego transakcję (jak przy PIT-38). Wycena jest po najnowszym kursie NBP.
 - **Notowania**: pobierane codziennie z Yahoo Finance. Symbole są jak na finance.yahoo.com, np. `PKN.WA`, `NVDA`, `VWCE.DE`, `VUSA.L`. Styl XTB (`NVDA.US`, `PKN.PL`) jest przeliczany automatycznie. Kurs można też wpisać ręcznie. Przy instrumentach są linki do TradingView i Yahoo.
-- **Ponowne pobranie kursów** (strona instrumentu → *Pobierz kursy ponownie*): gdy dostawca podawał błędne kursy albo miał przerwę. Wybierasz źródło ([archiwum notowań GPW](https://www.gpw.pl/archiwum-notowan) dla akcji i ETF-ów z GPW albo Yahoo) i okres od–do, widzisz podgląd zmian i dopiero wtedy zapisujesz.
+- **Ponowne pobranie kursów** (strona instrumentu → *Pobierz kursy ponownie*): gdy dostawca podawał błędne kursy albo miał przerwę. Wybierasz źródło ([archiwum notowań GPW](https://www.gpw.pl/archiwum-notowan) dla akcji i ETF-ów z GPW, [Tiingo](https://www.tiingo.com) dla instrumentów z USA albo Yahoo) i okres od–do, widzisz podgląd zmian i dopiero wtedy zapisujesz.
   - Domyślnie zmieniają się tylko dni bez kursu i z kursem powtarzanym ponad 7 dni. Pozostałe dni w okresie wymagają zaznaczenia *nadpisz też pozostałe dni*. Kurs wpisany ręcznie nigdy się nie zmienia.
-  - Kursy z archiwum GPW są przeliczane o znane splity i nie są nadpisywane przez codzienne pobieranie z Yahoo. Spółka jest wyszukiwana po ISIN.
+  - Tiingo pojawia się na liście po ustawieniu darmowego klucza API w `TIINGO_API_KEY`.
+  - Kursy z archiwum GPW i z Tiingo są przeliczane o znane splity i nie są nadpisywane przez codzienne pobieranie z Yahoo. Na GPW spółka jest wyszukiwana po ISIN.
   - Gdy kursy ze źródła mają inną skalę niż sąsiednie dni (np. nieznany split), podgląd pokazuje ostrzeżenie.
 - **Wykresy w czasie**:
   - Wartość portfela (całości, konta albo własnego portfela) dzień po dniu, z linią wkładu własnego i zakładką stopy zwrotu ważonej czasem (TWR).
@@ -107,6 +108,7 @@ cp "$(ls -t /mnt/user/backups/mywallet/*.db | head -1)" $TEST/mywallet.db
 | `BACKUP_KEEP` | `30` | Liczba dziennych kopii. |
 | `DAILY_JOB_HOUR` | `18` | Po tej godzinie rusza dzienne odświeżenie kursów, historii, inflacji i stóp NBP oraz kopia. |
 | `ALLOW_DB_RESET` | `false` | `true` oznacza kontener testowy: pasek „KONTENER TESTOWY”, przycisk czyszczący całą bazę i wczytywanie danych demo. |
+| `TIINGO_API_KEY` | – | Opcjonalny klucz API z [tiingo.com](https://www.tiingo.com). Włącza Tiingo jako źródło ponownego pobierania kursów z USA. |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa. |
 | `COOKIE_SECURE` | `false` | Ustaw `true`, jeśli aplikacja stoi za HTTPS. |
 
@@ -130,7 +132,7 @@ Struktura:
 - `src/lib/dashboard.ts` – obliczenia pulpitu, `src/lib/scope.ts` – wybór konta lub portfela,
 - `src/lib/xtb.ts` – parser eksportu XTB,
 - `src/lib/nbp.ts`, `src/lib/quotes.ts` – kursy NBP i notowania Yahoo,
-- `src/lib/priceImport.ts`, `src/lib/gpwArchive.ts` – ponowny import kursów z wybranego okresu,
+- `src/lib/priceImport.ts`, `src/lib/gpwArchive.ts`, `src/lib/tiingo.ts` – ponowny import kursów z wybranego okresu,
 - `src/lib/marketHistory.ts`, `src/lib/history.ts`, `src/lib/series.ts` – historia notowań i kursów, wartość portfela w czasie,
 - `src/lib/db.ts` – SQLite i migracje schematu (dopisuj nowe na końcu listy),
 - `src/app` – ekrany (Next.js App Router, akcje serwera w `actions.ts`).

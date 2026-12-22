@@ -18,7 +18,8 @@ import { parseBondStatement, statementDate, StatementError, StatementLot } from 
 import { fetchGpwHistory } from "@/lib/gpwArchive";
 import { addDays, PricePoint, Split } from "@/lib/history";
 import { fetchYahooHistory } from "@/lib/marketHistory";
-import { adjustRaw, ImportPlan, planImport, SCALE_TOLERANCE, scaleRatio, StoredPrice } from "@/lib/priceImport";
+import { fetchTiingoHistory, tiingoTicker } from "@/lib/tiingo";
+import { adjustRaw, ImportPlan, ImportSource, isImportSource, planImport, SCALE_TOLERANCE, scaleRatio, StoredPrice } from "@/lib/priceImport";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
@@ -1043,7 +1044,7 @@ export async function watchAction(_: WatchState, fd: FormData): Promise<WatchSta
   }
   // kurs ze sprawdzenia od razu w bazie (historia z roku dociąga się niżej)
   db.prepare(
-    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw')",
+    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw','tiingo')",
   ).run(id, q.date, q.close);
   const problems = await afterWatch(id);
   revalidateAll();
@@ -1109,7 +1110,7 @@ export type PriceImportState = {
   error?: string;
   ok?: string;
   preview?: {
-    source: "gpw" | "yahoo";
+    source: ImportSource;
     /** co znaleziono w źródle, np. „PZU (PLPZU0000011)” */
     found: string;
     from: string;
@@ -1144,7 +1145,8 @@ function storedPrices(id: number): StoredPrice[] {
 export async function previewPriceImport(_: PriceImportState, fd: FormData): Promise<PriceImportState> {
   await requireAuth();
   const id = Number(str(fd, "id"));
-  const source = str(fd, "source") === "yahoo" ? "yahoo" : "gpw";
+  const source = str(fd, "source");
+  if (!isImportSource(source)) return { error: "Wybierz źródło kursów." };
   const from = str(fd, "from");
   const to = str(fd, "to");
   const overwrite = fd.get("overwrite") === "on";
@@ -1157,6 +1159,7 @@ export async function previewPriceImport(_: PriceImportState, fd: FormData): Pro
     | undefined;
   if (!inst) return { error: "Nie ma takiego instrumentu." };
   const stored = storedPrices(id);
+  const knownSplits = db.prepare("SELECT date, ratio FROM splits WHERE instrument_id = ?").all(id) as Split[];
   let points: PricePoint[];
   let splits: Split[] = [];
   let found: string;
@@ -1164,10 +1167,17 @@ export async function previewPriceImport(_: PriceImportState, fd: FormData): Pro
   try {
     if (source === "gpw") {
       const h = await fetchGpwHistory({ kind: inst.kind, isin: inst.isin, ticker: gpwImportTicker(inst.quote_symbol, inst.symbol), near: to });
-      const known = db.prepare("SELECT date, ratio FROM splits WHERE instrument_id = ?").all(id) as Split[];
-      points = adjustRaw(h.points, known);
+      points = adjustRaw(h.points, knownSplits);
       found = `${h.name} (${h.isin})`;
       currency = h.currency || null;
+    } else if (source === "tiingo") {
+      const ticker = tiingoTicker(inst.quote_symbol, inst.currency);
+      if (!ticker) return { error: "Tiingo ma tylko instrumenty z giełd w USA." };
+      // zapas dni wokół okresu służy do porównania skali kursów
+      const h = await fetchTiingoHistory(ticker, addDays(from, -60), addDays(to, 60) < today() ? addDays(to, 60) : today());
+      points = adjustRaw(h.points, knownSplits);
+      found = h.name;
+      currency = "USD";
     } else {
       if (!inst.quote_symbol) return { error: "Instrument nie ma symbolu notowań Yahoo." };
       const h = await fetchYahooHistory(inst.quote_symbol, addDays(from, -60));
@@ -1196,7 +1206,7 @@ export async function previewPriceImport(_: PriceImportState, fd: FormData): Pro
       to,
       overwrite,
       currency: inst.currency,
-      plan: planImport(stored, inRange, { from, to, overwrite, dropMissing: source === "gpw" }),
+      plan: planImport(stored, inRange, { from, to, overwrite, dropMissing: source !== "yahoo" }),
       warning,
       points: inRange,
       splits,
@@ -1209,7 +1219,8 @@ export async function commitPriceImport(id: number, p: NonNullable<PriceImportSt
   await requireAuth();
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM instruments WHERE id = ? AND kind <> 'BOND'").get(id)) return { error: "Nie ma takiego instrumentu." };
-  const source = p.source === "yahoo" ? "yahoo" : "gpw";
+  const source = p.source;
+  if (!isImportSource(source)) return { error: "Nieznane źródło kursów." };
   const valid =
     ISO_DATE.test(p.from) &&
     ISO_DATE.test(p.to) &&
@@ -1219,7 +1230,7 @@ export async function commitPriceImport(id: number, p: NonNullable<PriceImportSt
     p.splits.every((x) => ISO_DATE.test(x.date) && Number.isFinite(x.ratio) && x.ratio > 0);
   if (!valid) return { error: "Nieprawidłowe dane podglądu. Pobierz podgląd jeszcze raz." };
   const count = db.transaction(() => {
-    const { changes } = planImport(storedPrices(id), p.points, { from: p.from, to: p.to, overwrite: p.overwrite === true, dropMissing: source === "gpw" });
+    const { changes } = planImport(storedPrices(id), p.points, { from: p.from, to: p.to, overwrite: p.overwrite === true, dropMissing: source !== "yahoo" });
     const put = db.prepare(
       "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, ?) ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
     );
