@@ -118,6 +118,18 @@ describe("notowania Yahoo", () => {
       expect(urls).toHaveLength(1);
       expect(urls[0]).toContain("/chart/KO?");
     });
+
+    it("nie nadpisuje kursu wpisanego ręcznie ani wziętego z archiwum GPW", async () => {
+      const db = openDb(":memory:");
+      globalThis.__mywalletDb = db;
+      db.prepare("INSERT INTO instruments(id, symbol, kind, currency, quote_symbol, watched) VALUES(1,'A.US','STOCK','USD','A',1),(2,'B.US','STOCK','USD','B',1),(3,'C.US','STOCK','USD','C',1)").run();
+      db.prepare("INSERT INTO prices(instrument_id, date, close, source) VALUES(1,'2025-12-02',5,'manual'),(2,'2025-12-02',6,'gpw'),(3,'2025-12-02',7,'yahoo')").run();
+      vi.stubGlobal("fetch", async () =>
+        new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: 27.5, regularMarketTime: 1764689400, currency: "USD" } }] } }), { status: 200 }),
+      );
+      await refreshQuotes();
+      expect(db.prepare("SELECT close FROM prices ORDER BY instrument_id").all()).toEqual([{ close: 5 }, { close: 6 }, { close: 27.5 }]);
+    });
   });
 });
 

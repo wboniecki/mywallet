@@ -64,6 +64,6 @@ export function valueSeries(scope: HistoryScope, input: HistoryInput = loadHisto
 
 /** Najstarsza data notowania z historii (do informacji, czy historia została pobrana). */
 export function priceHistoryStart(): string | null {
-  const r = getDb().prepare("SELECT MIN(date) AS d FROM prices WHERE source = 'yahoo'").get() as { d: string | null };
+  const r = getDb().prepare("SELECT MIN(date) AS d FROM prices WHERE source IN ('yahoo','gpw')").get() as { d: string | null };
   return r.d;
 }
