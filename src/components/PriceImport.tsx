@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { PriceImportState } from "@/app/actions";
+import { IMPORT_SOURCES, ImportSource } from "@/lib/priceImport";
 
 const num = (n: number) => n.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const KIND = { add: "nowy", replace: "zmiana", delete: "usunięcie (brak sesji)" } as const;
@@ -9,23 +10,22 @@ const KIND = { add: "nowy", replace: "zmiana", delete: "usunięcie (brak sesji)"
 /** Ponowne pobranie kursów z wybranego okresu: najpierw podgląd zmian, zapis dopiero po zatwierdzeniu. */
 export default function PriceImport({
   id,
-  gpw,
-  yahoo,
+  sources,
   suspect,
   today,
   preview,
   commit,
 }: {
   id: number;
-  gpw: boolean;
-  yahoo: boolean;
+  /** dostępne źródła, pierwsze jest domyślne */
+  sources: ImportSource[];
   suspect: { from: string; to: string } | null;
   today: string;
   preview: (s: PriceImportState, fd: FormData) => Promise<PriceImportState>;
   commit: (id: number, p: NonNullable<PriceImportState["preview"]>) => Promise<PriceImportState>;
 }) {
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState(gpw ? "gpw" : "yahoo");
+  const [source, setSource] = useState<ImportSource>(sources[0]);
   const [from, setFrom] = useState(suspect?.from ?? "");
   const [to, setTo] = useState(suspect?.to ?? "");
   const [overwrite, setOverwrite] = useState(false);
@@ -72,9 +72,12 @@ export default function PriceImport({
             <input type="hidden" name="id" value={id} />
             <label>
               Źródło
-              <select name="source" value={source} onChange={(e) => change(setSource)(e.target.value)} disabled={pending}>
-                {gpw && <option value="gpw">Archiwum GPW</option>}
-                {yahoo && <option value="yahoo">Yahoo Finance</option>}
+              <select name="source" value={source} onChange={(e) => change(setSource)(e.target.value as ImportSource)} disabled={pending}>
+                {sources.map((s) => (
+                  <option key={s} value={s}>
+                    {IMPORT_SOURCES[s]}
+                  </option>
+                ))}
               </select>
             </label>
             <label>

@@ -95,7 +95,7 @@ export async function refreshQuotes(): Promise<{ updated: number; errors: string
     )
     .all() as { id: number; symbol: string; currency: string; quote_symbol: string }[];
   const stmt = db.prepare(
-    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw')",
+    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw','tiingo')",
   );
   let updated = 0;
   const errors: string[] = [];

@@ -17,7 +17,8 @@ import { instrumentEvents } from "@/lib/gpwEventsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
-import { StoredPrice, suspectRange } from "@/lib/priceImport";
+import { tiingoAvailable } from "@/lib/tiingo";
+import { IMPORT_SOURCES, ImportSource, isImportSource, StoredPrice, suspectRange } from "@/lib/priceImport";
 import { quoteLinks, strefaLink } from "@/lib/symbols";
 import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import {
@@ -79,6 +80,11 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
   const events = isGpw ? instrumentEvents(yearAgo.toISOString().slice(0, 10), "9999-12-31", new Set([id])).reverse() : [];
   const importGpw = inst.currency === "PLN" && [inst.quote_symbol, inst.symbol].some((x) => /\.(WA|PL)$/i.test(x ?? ""));
+  const importSources: ImportSource[] = [
+    ...(importGpw ? (["gpw"] as const) : []),
+    ...(tiingoAvailable(inst.quote_symbol, inst.currency) ? (["tiingo"] as const) : []),
+    ...(inst.quote_symbol ? (["yahoo"] as const) : []),
+  ];
   const suspect =
     inst.kind === "BOND"
       ? null
@@ -424,7 +430,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                   <tr key={p.date}>
                     <td className="num">{p.date}</td>
                     <td className="n">{price(p.close)}</td>
-                    <td className="muted">{p.source === "manual" ? "ręcznie" : p.source === "gpw" ? "archiwum GPW" : p.source}</td>
+                    <td className="muted">{p.source === "manual" ? "ręcznie" : p.source !== "yahoo" && isImportSource(p.source) ? IMPORT_SOURCES[p.source] : p.source}</td>
                     <td>
                       <ConfirmDelete action={deletePrice} id={id} extra={{ date: p.date }} />
                     </td>
@@ -436,8 +442,8 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
         )}
       </section>
 
-      {inst.kind !== "BOND" && (importGpw || inst.quote_symbol) && (
-        <PriceImport id={id} gpw={importGpw} yahoo={Boolean(inst.quote_symbol)} suspect={suspect} today={today()} preview={previewPriceImport} commit={commitPriceImport} />
+      {inst.kind !== "BOND" && importSources.length > 0 && (
+        <PriceImport id={id} sources={importSources} suspect={suspect} today={today()} preview={previewPriceImport} commit={commitPriceImport} />
       )}
     </>
   );
