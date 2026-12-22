@@ -893,14 +893,17 @@ export async function saveAlertSettingsAction(_: FormState, fd: FormData): Promi
   const drawdownPct = num("drawdownPct", 1, 95);
   const drawdownSessions = num("drawdownSessions", 1, 500);
   const belowAvgDays = num("belowAvgDays", 1, 3650);
-  if (drawdownPct == null || drawdownSessions == null || belowAvgDays == null)
-    return { error: "Sprawdź progi: spadek 1–95%, sesje 1–500, dni 1–3650." };
+  const frozenDays = num("frozenDays", 1, 365);
+  if (drawdownPct == null || drawdownSessions == null || belowAvgDays == null || frozenDays == null)
+    return { error: "Sprawdź progi: spadek 1–95%, sesje 1–500, dni pod średnią 1–3650, dni bez zmiany kursu 1–365." };
   saveAlertSettings({
     drawdownOn: fd.get("drawdownOn") === "on",
     drawdownPct,
     drawdownSessions: Math.round(drawdownSessions),
     belowAvgOn: fd.get("belowAvgOn") === "on",
     belowAvgDays: Math.round(belowAvgDays),
+    frozenOn: fd.get("frozenOn") === "on",
+    frozenDays: Math.round(frozenDays),
   });
   const r = evaluateAlerts();
   revalidateAll();
@@ -966,7 +969,7 @@ export async function saveAlertMutesAction(_: FormState, fd: FormData): Promise<
   const id = Number(fd.get("instrumentId"));
   if (!id) return { error: "Brak instrumentu." };
   // pola formularza to "włączone"; wyłączamy te bez zaznaczenia
-  const kinds = (["drawdown", "below_avg"] as const).filter((k) => fd.get(k) !== "on");
+  const kinds = (["drawdown", "below_avg", "frozen"] as const).filter((k) => fd.get(k) !== "on");
   setMutedKinds(id, kinds);
   evaluateAlerts();
   revalidateAll();

@@ -27,7 +27,7 @@ export default function WatchlistPage() {
       <h1>Obserwowane</h1>
       <p className="muted" style={{ margin: 0 }}>
         Instrumenty, których kursy śledzisz także bez pozycji w portfelu. Kursy pobierają się codziennie razem z resztą (historia od roku wstecz), a
-        na stronie instrumentu ustawisz własne alerty. Działa też wbudowany alert „długi dołek”.
+        na stronie instrumentu ustawisz własne alerty. Działają też wbudowane alerty „długi dołek” i „kurs bez zmian”.
       </p>
 
       <section className="panel">

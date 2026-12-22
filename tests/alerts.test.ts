@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belowSince, builtinConditions, customConditions, DEFAULT_ALERT_SETTINGS, drawdownStreak, newlyActive } from "@/lib/alerts";
+import { belowSince, builtinConditions, customConditions, DEFAULT_ALERT_SETTINGS, drawdownStreak, newlyActive, unchangedSince } from "@/lib/alerts";
 import { Instrument, Position } from "@/lib/portfolio";
 
 // zmyślone kursy, tylko do testów
@@ -106,6 +106,47 @@ describe("warunki wbudowane", () => {
       ["b", false],
     ]);
     expect(newlyActive([cond("a", true), cond("b", true), cond("c", true), cond("d", false)], prev).map((c) => c.key)).toEqual(["b", "c"]);
+  });
+});
+
+describe("kurs bez zmian", () => {
+  const instruments = new Map([[1, { id: 1, symbol: "AAA", name: null, kind: "STOCK" as const, currency: "PLN", bondType: null, nominal: null }]]);
+  const run = (pts: ReturnType<typeof series>, asOf: string | null, s = DEFAULT_ALERT_SETTINGS, muted = new Set<string>()) =>
+    builtinConditions([], instruments, new Map([[1, pts]]), s, muted, new Set([1]), asOf).find((c) => c.kind === "frozen");
+
+  it("źródło powtarza ten sam kurs: alert dopiero po ponad 7 dniach", () => {
+    const pts = series([10, 11, ...new Array(9).fill(12)]); // 12 od 3 stycznia
+    expect(unchangedSince(pts.slice(0, 10), "2026-01-10")).toEqual({ since: "2026-01-03", days: 7 });
+    expect(run(pts.slice(0, 10), "2026-01-10")!.active).toBe(false);
+    const c = run(pts, "2026-01-11")!;
+    expect(c.active).toBe(true);
+    expect(c.since).toBe("2026-01-03");
+    expect(c.message).toContain("12,00 PLN bez zmian od 8 dni");
+    expect(c.message).not.toContain("brak nowych notowań");
+  });
+
+  it("brak nowych notowań: dni liczone do ostatniego odświeżenia", () => {
+    const pts = series([10, 11, 12]);
+    expect(run(pts, "2026-01-10")!.active).toBe(false);
+    const c = run(pts, "2026-01-11")!;
+    expect(c.active).toBe(true);
+    expect(c.message).toContain("brak nowych notowań od 03.01.2026");
+    // także przy jednym notowaniu w bazie
+    expect(run(series([10]), "2026-01-20")!.active).toBe(true);
+  });
+
+  it("nowy kurs kasuje alert, a różnica z zaokrąglenia float32 nie jest zmianą", () => {
+    const flat = new Array(12).fill(Math.fround(41.3));
+    expect(run(series([40, ...flat, 41.3]), "2026-01-14")!.since).toBe("2026-01-02");
+    expect(run(series([40, ...flat, 41.31]), "2026-01-14")!.active).toBe(false);
+  });
+
+  it("bez odświeżenia, wyłączony lub wyciszony: brak warunku; próg można zmienić", () => {
+    const pts = series([10, 11, 12]);
+    expect(run(pts, null)).toBeUndefined();
+    expect(run(pts, "2026-01-20", { ...DEFAULT_ALERT_SETTINGS, frozenOn: false })).toBeUndefined();
+    expect(run(pts, "2026-01-20", DEFAULT_ALERT_SETTINGS, new Set(["frozen:1"]))).toBeUndefined();
+    expect(run(pts, "2026-01-20", { ...DEFAULT_ALERT_SETTINGS, frozenDays: 30 })!.active).toBe(false);
   });
 });
 

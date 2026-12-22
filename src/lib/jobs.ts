@@ -36,7 +36,7 @@ export async function refreshMarketData(): Promise<RefreshResult> {
   errors.push(...br.errors);
   // alerty na świeżych kursach
   try {
-    evaluateAlerts();
+    evaluateAlerts(today());
   } catch (e) {
     errors.push(`Alerty: ${(e as Error).message}`);
   }
