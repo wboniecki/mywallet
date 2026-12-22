@@ -77,7 +77,7 @@ export function belowSince(pts: PricePoint[], avg: number, since: string): strin
 }
 
 /** Ten sam kurs: Yahoo podaje historię z zaokrągleniem do float32 (np. 41,2999992), a bieżący kurs dokładnie (41,3). */
-const samePrice = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 1e-6;
+export const samePrice = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 1e-6;
 
 /**
  * Od kiedy kurs się nie zmienia: data pierwszej sesji z ostatnim znanym kursem i liczba dni kalendarzowych do `asOf`

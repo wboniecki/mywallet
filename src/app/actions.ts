@@ -15,6 +15,10 @@ import { ISIN_RE, normalizeQuoteSymbol, toYahooSymbol } from "@/lib/symbols";
 import { cashEffect, computeCash, isCashType, lowestCashFrom } from "@/lib/portfolio";
 import { latestFx, listAccounts, listTransactions, toAccount, toTx, today } from "@/lib/repo";
 import { parseBondStatement, statementDate, StatementError, StatementLot } from "@/lib/bondStatement";
+import { fetchGpwHistory } from "@/lib/gpwArchive";
+import { addDays, PricePoint, Split } from "@/lib/history";
+import { fetchYahooHistory } from "@/lib/marketHistory";
+import { adjustRaw, ImportPlan, planImport, SCALE_TOLERANCE, scaleRatio, StoredPrice } from "@/lib/priceImport";
 import { cashSum, ImportItem, mapCashOperations, readXtbFile, reconcile, Skipped } from "@/lib/xtb";
 
 export type FormState = { error?: string; ok?: string };
@@ -1039,7 +1043,7 @@ export async function watchAction(_: WatchState, fd: FormData): Promise<WatchSta
   }
   // kurs ze sprawdzenia od razu w bazie (historia z roku dociąga się niżej)
   db.prepare(
-    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
+    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw')",
   ).run(id, q.date, q.close);
   const problems = await afterWatch(id);
   revalidateAll();
@@ -1097,4 +1101,138 @@ export async function saveBenchmarkSymbolAction(_: FormState, fd: FormData): Pro
   const r = await syncBenchmarks();
   revalidateAll();
   return r.errors.length ? { error: r.errors.join("; ") } : { ok: `Zapisano, pobrano ${r.points} notowań.` };
+}
+
+// ---------- ponowny import kursów ----------
+
+export type PriceImportState = {
+  error?: string;
+  ok?: string;
+  preview?: {
+    source: "gpw" | "yahoo";
+    /** co znaleziono w źródle, np. „PZU (PLPZU0000011)” */
+    found: string;
+    from: string;
+    to: string;
+    overwrite: boolean;
+    currency: string;
+    plan: ImportPlan;
+    /** ostrzeżenie o innej skali kursów niż w sąsiednich dniach */
+    warning: string | null;
+    /** pobrane kursy z okresu i splity; zapis korzysta z nich, bez ponownego pobierania */
+    points: PricePoint[];
+    splits: Split[];
+  };
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Ticker GPW z symbolu (PZU.WA, PZU.PL -> PZU), także dłuższe tickery ETF-ów; null poza GPW. */
+function gpwImportTicker(quoteSymbol: string | null, symbol: string): string | null {
+  for (const s of [quoteSymbol, symbol]) {
+    const m = s?.trim().toUpperCase().match(/^([A-Z0-9]+)\.(WA|PL)$/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function storedPrices(id: number): StoredPrice[] {
+  return getDb().prepare("SELECT date, close, source FROM prices WHERE instrument_id = ? ORDER BY date").all(id) as StoredPrice[];
+}
+
+/** Pobiera kursy z wybranego źródła i pokazuje, co by się zmieniło. Niczego nie zapisuje. */
+export async function previewPriceImport(_: PriceImportState, fd: FormData): Promise<PriceImportState> {
+  await requireAuth();
+  const id = Number(str(fd, "id"));
+  const source = str(fd, "source") === "yahoo" ? "yahoo" : "gpw";
+  const from = str(fd, "from");
+  const to = str(fd, "to");
+  const overwrite = fd.get("overwrite") === "on";
+  if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) return { error: "Podaj obie daty: od i do." };
+  if (from > to) return { error: "Data „od” jest późniejsza niż „do”." };
+  if (to > today()) return { error: "Data „do” nie może być w przyszłości." };
+  const db = getDb();
+  const inst = db.prepare("SELECT id, symbol, kind, currency, quote_symbol, isin FROM instruments WHERE id = ? AND kind <> 'BOND'").get(id) as
+    | { id: number; symbol: string; kind: string; currency: string; quote_symbol: string | null; isin: string | null }
+    | undefined;
+  if (!inst) return { error: "Nie ma takiego instrumentu." };
+  const stored = storedPrices(id);
+  let points: PricePoint[];
+  let splits: Split[] = [];
+  let found: string;
+  let currency: string | null;
+  try {
+    if (source === "gpw") {
+      const h = await fetchGpwHistory({ kind: inst.kind, isin: inst.isin, ticker: gpwImportTicker(inst.quote_symbol, inst.symbol), near: to });
+      const known = db.prepare("SELECT date, ratio FROM splits WHERE instrument_id = ?").all(id) as Split[];
+      points = adjustRaw(h.points, known);
+      found = `${h.name} (${h.isin})`;
+      currency = h.currency || null;
+    } else {
+      if (!inst.quote_symbol) return { error: "Instrument nie ma symbolu notowań Yahoo." };
+      const h = await fetchYahooHistory(inst.quote_symbol, addDays(from, -60));
+      if (!h) return { error: `Yahoo nie ma historii dla „${inst.quote_symbol}”.` };
+      points = h.points;
+      splits = h.splits;
+      found = inst.quote_symbol;
+      currency = h.currency;
+    }
+  } catch (e) {
+    return { error: `Nie udało się pobrać kursów: ${(e as Error).message}.` };
+  }
+  if (currency && currency !== inst.currency) return { error: `Kursy w źródle są w ${currency}, a instrument ma walutę ${inst.currency}.` };
+  const inRange = points.filter((p) => p.date >= from && p.date <= to);
+  if (!inRange.length) return { error: `${found}: źródło nie ma kursów z tego okresu.` };
+  const ratio = scaleRatio(stored, points, from, to);
+  const warning =
+    ratio !== null && Math.abs(ratio - 1) > SCALE_TOLERANCE
+      ? `Kursy ze źródła to zwykle ${ratio.toLocaleString("pl-PL", { maximumFractionDigits: 3 })} × kursy zapisane w sąsiednich dniach. Możliwa przyczyna: split, którego aplikacja nie zna, albo inny instrument. Sprawdź przed zapisem.`
+      : null;
+  return {
+    preview: {
+      source,
+      found,
+      from,
+      to,
+      overwrite,
+      currency: inst.currency,
+      plan: planImport(stored, inRange, { from, to, overwrite, dropMissing: source === "gpw" }),
+      warning,
+      points: inRange,
+      splits,
+    },
+  };
+}
+
+/** Zapisuje kursy z podglądu. Plan jest liczony od nowa z bazy, więc reguły ochrony kursów działają także tutaj. */
+export async function commitPriceImport(id: number, p: NonNullable<PriceImportState["preview"]>): Promise<PriceImportState> {
+  await requireAuth();
+  const db = getDb();
+  if (!db.prepare("SELECT 1 FROM instruments WHERE id = ? AND kind <> 'BOND'").get(id)) return { error: "Nie ma takiego instrumentu." };
+  const source = p.source === "yahoo" ? "yahoo" : "gpw";
+  const valid =
+    ISO_DATE.test(p.from) &&
+    ISO_DATE.test(p.to) &&
+    Array.isArray(p.points) &&
+    p.points.every((x) => ISO_DATE.test(x.date) && Number.isFinite(x.close) && x.close > 0) &&
+    Array.isArray(p.splits) &&
+    p.splits.every((x) => ISO_DATE.test(x.date) && Number.isFinite(x.ratio) && x.ratio > 0);
+  if (!valid) return { error: "Nieprawidłowe dane podglądu. Pobierz podgląd jeszcze raz." };
+  const count = db.transaction(() => {
+    const { changes } = planImport(storedPrices(id), p.points, { from: p.from, to: p.to, overwrite: p.overwrite === true, dropMissing: source === "gpw" });
+    const put = db.prepare(
+      "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, ?) ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
+    );
+    const del = db.prepare("DELETE FROM prices WHERE instrument_id = ? AND date = ? AND source <> 'manual'");
+    const split = db.prepare("INSERT INTO splits(instrument_id, date, ratio) VALUES(?, ?, ?) ON CONFLICT(instrument_id, date) DO UPDATE SET ratio = excluded.ratio");
+    for (const c of changes) {
+      if (c.next === null) del.run(id, c.date);
+      else put.run(id, c.date, c.next, source);
+    }
+    for (const s of p.splits) split.run(id, s.date, s.ratio);
+    return changes.length;
+  })();
+  (await import("@/lib/alertsSync")).evaluateAlerts();
+  revalidateAll();
+  return { ok: `Zapisano zmiany kursów: ${count}.` };
 }

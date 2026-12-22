@@ -3,6 +3,7 @@ import AlertRuleForm from "@/components/AlertRuleForm";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import StatusForm from "@/components/StatusForm";
 import TransactionsTable from "@/components/TransactionsTable";
+import PriceImport from "@/components/PriceImport";
 import PriceChart, { TradeMark } from "@/components/PriceChart";
 import { computePositions } from "@/lib/portfolio";
 import { BOND_TYPES, BondType, bondUnitValue, maturityFromSeries } from "@/lib/bonds";
@@ -16,10 +17,13 @@ import { instrumentEvents } from "@/lib/gpwEventsSync";
 import { HAS_MARGIN } from "@/lib/bondAuto";
 import { CURRENCIES, price } from "@/lib/format";
 import Link from "next/link";
+import { StoredPrice, suspectRange } from "@/lib/priceImport";
 import { quoteLinks, strefaLink } from "@/lib/symbols";
 import { InstrumentRow, bondRateDetails, bondRates, loadPortfolioInput, listAccounts, listPortfolios, listTransactions, portfolioItems, positionKey, today } from "@/lib/repo";
 import {
   addAlertRuleAction,
+  commitPriceImport,
+  previewPriceImport,
   saveAlertMutesAction,
   deleteAlertRuleAction,
   deleteInstrument,
@@ -74,6 +78,11 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
   const yearAgo = new Date(today() + "T00:00:00Z");
   yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
   const events = isGpw ? instrumentEvents(yearAgo.toISOString().slice(0, 10), "9999-12-31", new Set([id])).reverse() : [];
+  const importGpw = inst.currency === "PLN" && [inst.quote_symbol, inst.symbol].some((x) => /\.(WA|PL)$/i.test(x ?? ""));
+  const suspect =
+    inst.kind === "BOND"
+      ? null
+      : suspectRange(db.prepare("SELECT date, close, source FROM prices WHERE instrument_id = ? ORDER BY date").all(id) as StoredPrice[], today());
   const alertSettings = loadAlertSettings();
   const fmtDate = (d: string) => d.split("-").reverse().join(".");
   const links = inst.kind === "BOND" ? null : quoteLinks(inst.quote_symbol);
@@ -415,7 +424,7 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
                   <tr key={p.date}>
                     <td className="num">{p.date}</td>
                     <td className="n">{price(p.close)}</td>
-                    <td className="muted">{p.source === "manual" ? "ręcznie" : p.source}</td>
+                    <td className="muted">{p.source === "manual" ? "ręcznie" : p.source === "gpw" ? "archiwum GPW" : p.source}</td>
                     <td>
                       <ConfirmDelete action={deletePrice} id={id} extra={{ date: p.date }} />
                     </td>
@@ -426,6 +435,10 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
           </div>
         )}
       </section>
+
+      {inst.kind !== "BOND" && (importGpw || inst.quote_symbol) && (
+        <PriceImport id={id} gpw={importGpw} yahoo={Boolean(inst.quote_symbol)} suspect={suspect} today={today()} preview={previewPriceImport} commit={commitPriceImport} />
+      )}
     </>
   );
 }

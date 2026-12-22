@@ -109,7 +109,7 @@ export async function syncPriceHistory(onlyId?: number): Promise<{ instruments: 
     last_price: string | null;
   }[];
   const stmt = db.prepare(
-    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source <> 'manual'",
+    "INSERT INTO prices(instrument_id, date, close, source) VALUES(?, ?, ?, 'yahoo') ON CONFLICT(instrument_id, date) DO UPDATE SET close = excluded.close, source = excluded.source WHERE prices.source NOT IN ('manual','gpw')",
   );
   const splitStmt = db.prepare("INSERT INTO splits(instrument_id, date, ratio) VALUES(?, ?, ?) ON CONFLICT(instrument_id, date) DO UPDATE SET ratio = excluded.ratio");
   const now = today();
