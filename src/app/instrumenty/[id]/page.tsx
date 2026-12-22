@@ -174,6 +174,10 @@ export default async function InstrumentPage({ params }: { params: Promise<{ id:
               <input type="checkbox" name="below_avg" defaultChecked={!muted.has("below_avg")} /> pod średnią ceną
               {!alertSettings.belowAvgOn && <span className="muted small"> (wyłączony dla wszystkich)</span>}
             </label>
+            <label className="check">
+              <input type="checkbox" name="frozen" defaultChecked={!muted.has("frozen")} /> kurs bez zmian
+              {!alertSettings.frozenOn && <span className="muted small"> (wyłączony dla wszystkich)</span>}
+            </label>
           </StatusForm>
           {rules.length === 0 ? (
             <p className="muted small" style={{ marginBottom: 0 }}>

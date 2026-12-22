@@ -6,7 +6,7 @@ import { markAlertsReadAction, saveAlertSettingsAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 const fmtDate = (d: string) => d.split("-").reverse().join(".");
-const KIND: Record<string, string> = { drawdown: "Długi dołek", below_avg: "Pod średnią ceną", custom: "Własny" };
+const KIND: Record<string, string> = { drawdown: "Długi dołek", below_avg: "Pod średnią ceną", frozen: "Kurs bez zmian", custom: "Własny" };
 
 export default function AlertsPage() {
   evaluateAlertsIfStale();
@@ -78,7 +78,7 @@ export default function AlertsPage() {
       <section className="panel">
         <h2>Alerty wbudowane</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji), a długi dołek także obserwowanych instrumentów. Własne alerty (kurs, zmiana, średnia z N sesji i inne)
+          Dotyczą wszystkich otwartych pozycji w akcjach i ETF-ach (bez obligacji), a długi dołek i kurs bez zmian także obserwowanych instrumentów. Własne alerty (kurs, zmiana, średnia z N sesji i inne)
           dodajesz na stronie instrumentu.
         </p>
         <StatusForm action={saveAlertSettingsAction} submit="Zapisz" className="alert-settings">
@@ -96,6 +96,14 @@ export default function AlertsPage() {
             <span>
               <b>Pod średnią ceną</b>: kurs poniżej Twojej średniej ceny zakupu dłużej niż{" "}
               <input name="belowAvgDays" inputMode="numeric" defaultValue={s.belowAvgDays} className="tiny" /> dni
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" name="frozenOn" defaultChecked={s.frozenOn} />
+            <span>
+              <b>Kurs bez zmian</b>: kurs nie zmienił się od ponad{" "}
+              <input name="frozenDays" inputMode="numeric" defaultValue={s.frozenDays} className="tiny" /> dni kalendarzowych (powtarza się albo nie ma
+              nowych notowań)
             </span>
           </label>
         </StatusForm>

@@ -9,6 +9,8 @@ export type AlertSettings = {
   drawdownSessions: number; // minimalna liczba sesji z rzędu
   belowAvgOn: boolean;
   belowAvgDays: number; // dni kalendarzowe pod średnią ceną zakupu
+  frozenOn: boolean;
+  frozenDays: number; // więcej niż tyle dni kalendarzowych bez zmiany kursu
 };
 
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
@@ -17,6 +19,8 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   drawdownSessions: 20,
   belowAvgOn: true,
   belowAvgDays: 60,
+  frozenOn: true,
+  frozenDays: 7,
 };
 
 /** Stan warunku w danym dniu. `key` identyfikuje regułę i instrument; `active` = warunek spełniony. */
@@ -24,7 +28,7 @@ export type AlertCondition = {
   key: string;
   instrumentId: number;
   symbol: string;
-  kind: "drawdown" | "below_avg" | "custom";
+  kind: "drawdown" | "below_avg" | "frozen" | "custom";
   active: boolean;
   message: string;
   /** data pierwszej sesji, od której warunek jest spełniony (gdy aktywny) */
@@ -72,6 +76,21 @@ export function belowSince(pts: PricePoint[], avg: number, since: string): strin
   return start;
 }
 
+/** Ten sam kurs: Yahoo podaje historię z zaokrągleniem do float32 (np. 41,2999992), a bieżący kurs dokładnie (41,3). */
+const samePrice = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 1e-6;
+
+/**
+ * Od kiedy kurs się nie zmienia: data pierwszej sesji z ostatnim znanym kursem i liczba dni kalendarzowych do `asOf`
+ * (dzień ostatniego odświeżenia kursów). Obejmuje zarówno powtarzany kurs, jak i brak nowych notowań.
+ */
+export function unchangedSince(pts: PricePoint[], asOf: string): { since: string; days: number } | null {
+  if (!pts.length) return null;
+  const last = pts[pts.length - 1];
+  let since = last.date;
+  for (let i = pts.length - 2; i >= 0 && samePrice(pts[i].close, last.close); i--) since = pts[i].date;
+  return { since, days: daysBetween(since, asOf > last.date ? asOf : last.date) };
+}
+
 type Agg = { qty: number; costCur: number; costKnown: boolean; firstLot: string | null };
 
 /** Otwarte pozycje zsumowane po kontach: ilość, koszt w walucie instrumentu, data pierwszego zakupu. */
@@ -98,17 +117,19 @@ export function averagePrices(positions: Position[]): Map<number, number> {
 
 /**
  * Warunki alertów wbudowanych dla otwartych pozycji (akcje, ETF), zsumowanych po wszystkich kontach,
- * oraz dla obserwowanych instrumentów (tylko długi dołek: bez pozycji nie ma średniej ceny zakupu).
+ * oraz dla obserwowanych instrumentów (bez alertu pod średnią ceną: bez pozycji nie ma średniej ceny zakupu).
  */
 export function builtinConditions(
   positions: Position[],
   instruments: Map<number, Instrument>,
   prices: Map<number, PricePoint[]>,
   s: AlertSettings,
-  /** wyłączone dla instrumentu, klucze "drawdown:ID" / "below_avg:ID" */
+  /** wyłączone dla instrumentu, klucze "drawdown:ID" / "below_avg:ID" / "frozen:ID" */
   muted: Set<string> = new Set(),
   /** obserwowane instrumenty (id) */
   watched: Set<number> = new Set(),
+  /** dzień ostatniego odświeżenia kursów; null = jeszcze nie odświeżano, więc nie oceniamy niezmienionego kursu */
+  asOf: string | null = null,
 ): AlertCondition[] {
   const agg = aggregate(positions);
   const out: AlertCondition[] = [];
@@ -117,8 +138,26 @@ export function builtinConditions(
     const inst = instruments.get(id);
     if (!inst || inst.kind === "BOND") continue;
     const pts = prices.get(id) ?? [];
-    if (pts.length < 2) continue;
+    if (!pts.length) continue;
     const last = pts[pts.length - 1];
+    if (s.frozenOn && asOf && !muted.has(`frozen:${id}`)) {
+      const u = unchangedSince(pts, asOf)!;
+      const active = u.days > s.frozenDays;
+      const gap = daysBetween(last.date, asOf);
+      out.push({
+        key: `frozen:${id}`,
+        instrumentId: id,
+        symbol: inst.symbol,
+        kind: "frozen",
+        active,
+        since: active ? u.since : null,
+        message:
+          `kurs ${fmtPrice(last.close)} ${inst.currency} bez zmian od ${u.days} dni` +
+          (gap > s.frozenDays ? ` (brak nowych notowań od ${last.date.split("-").reverse().join(".")})` : "") +
+          ", wycena może być nieaktualna",
+      });
+    }
+    if (pts.length < 2) continue;
     if (s.drawdownOn && !muted.has(`drawdown:${id}`)) {
       const d = drawdownStreak(pts, s.drawdownPct);
       if (d) {

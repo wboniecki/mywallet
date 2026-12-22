@@ -59,17 +59,29 @@ function loadPrices(): Map<number, PricePoint[]> {
   return out;
 }
 
+/** Dzień ostatniego odświeżenia kursów. Po przerwie w działaniu aplikacji nie liczymy dni, w których nikt nie pytał o kursy. */
+function lastRefreshDay(): string | null {
+  const raw = getSetting("last_refresh");
+  if (!raw) return null;
+  try {
+    return (JSON.parse(raw) as { at?: string }).at?.slice(0, 10) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Ocenia wszystkie warunki, zapisuje bieżący stan i tworzy zdarzenia dla warunków, które właśnie zaczęły być spełnione.
  * Warunki, których już nie ma (np. sprzedana pozycja, wyłączona reguła), są usuwane ze stanu.
+ * `asOf`: dzień, na który kursy są odświeżone (domyślnie z ostatniego odświeżenia).
  */
-export function evaluateAlerts(): { events: number } {
+export function evaluateAlerts(asOf: string | null = lastRefreshDay()): { events: number } {
   const db = getDb();
   const input = loadPortfolioInput();
   const positions = computePositions(input);
   const prices = loadPrices();
   const conditions: AlertCondition[] = [
-    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys(), watchedIds()),
+    ...builtinConditions(positions, input.instruments, prices, loadAlertSettings(), mutedKeys(), watchedIds(), asOf),
     ...customConditions(listAlertRules(), input.instruments, prices, averagePrices(positions), benchContext()),
   ];
   const prev = new Map(
@@ -197,7 +209,7 @@ export function setAlertRuleEnabled(id: number, enabled: boolean) {
 
 // ---------- wyłączenie alertów wbudowanych na instrumencie ----------
 
-export type BuiltinKind = "drawdown" | "below_avg";
+export type BuiltinKind = "drawdown" | "below_avg" | "frozen";
 
 function mutedKeys(): Set<string> {
   return new Set(
